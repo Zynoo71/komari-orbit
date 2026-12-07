@@ -34,6 +34,7 @@ import {
 import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
 import { FlagBadge } from "./FlagBadge";
 import { OsIcon } from "./OsIcon";
+import { PingSparkline } from "./PingSparkline";
 
 function getBarColorClass(percent: number): string {
   if (percent >= 85) return "bg-bad";
@@ -285,14 +286,14 @@ function PingDualWells({
     );
   }
 
-  // 2–3 slots -> unified calm well (1 clean row per probe: label + soft 12-bar spark + latency + loss)
+  // 2–3 slots -> unified calm well with crisp SVG sparkline per probe
   if (slots.length > 1) {
     return (
       <div className="orbit-well mt-3 space-y-2 rounded-xl px-3 py-2.5">
         {slots.map((s) => (
           <div
             key={s.taskId}
-            className="grid grid-cols-[minmax(52px,76px)_1fr_auto_auto] items-center gap-2.5 text-[11.5px] leading-none"
+            className="grid grid-cols-[minmax(58px,84px)_1fr_auto_auto] items-center gap-2.5 text-[11.5px] leading-none"
             title={`${s.taskName} → ${s.targetLabel}`}
           >
             <span className="truncate text-fg-muted">
@@ -302,7 +303,7 @@ function PingDualWells({
               {s.label}
             </span>
 
-            <PingBarStrip slot={s} kind="latency" size="compact" />
+            <PingSparkline slot={s} height={15} />
 
             <span
               className={cn(
@@ -684,13 +685,13 @@ export function CompactNodeCard({
         </span>
       </div>
 
-      {/* Compact Ping Strip (up to 3 calm rows with lightweight 8-bar history sparkline) */}
+      {/* Compact Ping Strip (up to 3 calm rows with smooth SVG sparkline) */}
       <div className="orbit-well mt-2 space-y-1.5 rounded-xl px-2.5 py-2">
         {slots.length > 0 ? (
           slots.map((s) => (
             <div
               key={s.taskId}
-              className="grid grid-cols-[minmax(40px,58px)_1fr_auto_auto] items-center gap-2 text-[11px] leading-tight tabular-nums"
+              className="grid grid-cols-[minmax(44px,64px)_1fr_auto_auto] items-center gap-2 text-[11px] leading-tight tabular-nums"
               title={`${s.taskName} → ${s.targetLabel}`}
             >
               <span className="truncate text-fg-muted">
@@ -700,7 +701,7 @@ export function CompactNodeCard({
                 {s.label}
               </span>
 
-              <PingBarStrip slot={s} kind="latency" size="micro" />
+              <PingSparkline slot={s} height={12} />
 
               <span className={cn("w-10 text-right font-semibold", `health-text-${s.healthLevel}`)}>
                 {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
@@ -741,12 +742,12 @@ export function NodeListView({
   return (
     <div className="orbit-glass overflow-hidden rounded-2xl">
       {/* Desktop Table Header */}
-      <div className="hidden grid-cols-[minmax(190px,1.5fr)_minmax(180px,1.25fr)_minmax(135px,0.9fr)_minmax(115px,0.8fr)_minmax(240px,1.7fr)_minmax(85px,0.6fr)] items-center gap-4 border-b border-[var(--border)] px-5 py-2.5 text-[11px] font-medium text-fg-subtle lg:grid">
+      <div className="hidden grid-cols-[minmax(185px,1.4fr)_minmax(170px,1.15fr)_minmax(115px,0.8fr)_minmax(110px,0.75fr)_minmax(260px,1.85fr)_minmax(80px,0.55fr)] items-center gap-4 border-b border-[var(--border)] px-5 py-2.5 text-[11px] font-medium text-fg-subtle lg:grid">
         <span>节点</span>
         <span>CPU / 内存 / 硬盘</span>
         <span>实时速率</span>
         <span>流量</span>
-        <span>延迟与丢包（≤3 条）</span>
+        <span>延迟与丢包</span>
         <span className="text-right">到期 / 操作</span>
       </div>
 
@@ -816,7 +817,7 @@ function NodeListRow({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "group grid cursor-pointer grid-cols-1 items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--well)] sm:px-5 lg:grid-cols-[minmax(190px,1.5fr)_minmax(180px,1.25fr)_minmax(135px,0.9fr)_minmax(115px,0.8fr)_minmax(240px,1.7fr)_minmax(85px,0.6fr)] lg:gap-4",
+        "group grid cursor-pointer grid-cols-1 items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--well)] sm:px-5 lg:grid-cols-[minmax(185px,1.4fr)_minmax(170px,1.15fr)_minmax(115px,0.8fr)_minmax(110px,0.75fr)_minmax(260px,1.85fr)_minmax(80px,0.55fr)] lg:gap-4",
         isFocused && "bg-[var(--well)]",
         m.isOffline && "opacity-70"
       )}
@@ -894,39 +895,40 @@ function NodeListRow({
         )}
       </div>
 
-      {/* Col 5: Up to 3 Ping Slots (calm pills with hairline history sparkline) */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* Col 5: Up to 3 vertically stacked, borderless aligned rows (mirrors CPU/RAM/Disk rhythm) */}
+      <div className="space-y-1">
         {slots.length > 0 ? (
           slots.map((s) => (
             <div
               key={s.taskId}
               title={`${s.taskName} → ${s.targetLabel} · 丢包 ${s.lossPercent.toFixed(1)}%`}
-              className="orbit-well flex min-w-[92px] flex-col gap-1 rounded-lg px-2 py-1 text-[11px] tabular-nums"
+              className="grid grid-cols-[minmax(68px,92px)_1fr_48px_36px] items-center gap-2 text-[11px] leading-none tabular-nums"
             >
-              <div className="flex items-center justify-between gap-1.5 leading-none">
-                <span className="max-w-[56px] truncate text-fg-muted">
-                  {s.targetKind === "node" ? (
-                    <span className="mr-0.5 text-info">↗</span>
-                  ) : null}
-                  {s.label}
-                </span>
-                <span className={cn("font-semibold", `health-text-${s.healthLevel}`)}>
-                  {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
-                </span>
-                <span
-                  className={cn(
-                    "text-[10px]",
-                    s.lossPercent >= 5
-                      ? "text-bad"
-                      : s.lossPercent > 1
-                        ? "text-warn"
-                        : "text-fg-subtle"
-                  )}
-                >
-                  {s.lossPercent.toFixed(1)}%
-                </span>
-              </div>
-              <PingBarStrip slot={s} kind="latency" size="hairline" />
+              <span className="truncate text-fg-muted">
+                {s.targetKind === "node" ? (
+                  <span className="mr-0.5 text-info">↗</span>
+                ) : null}
+                {s.label}
+              </span>
+
+              <PingSparkline slot={s} height={13} />
+
+              <span className={cn("text-right font-semibold", `health-text-${s.healthLevel}`)}>
+                {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"}
+              </span>
+
+              <span
+                className={cn(
+                  "text-right text-[10.5px]",
+                  s.lossPercent >= 5
+                    ? "text-bad"
+                    : s.lossPercent > 1
+                      ? "text-warn"
+                      : "text-fg-subtle"
+                )}
+              >
+                {s.lossPercent.toFixed(1)}%
+              </span>
             </div>
           ))
         ) : (

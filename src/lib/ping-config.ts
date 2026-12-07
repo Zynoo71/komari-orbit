@@ -232,10 +232,11 @@ export function matchRule(rule: PingRule, taskName: string): boolean {
 export function shortenTaskName(taskName: string): string {
   const cleaned = taskName
     .replace(/^(icmp|tcp|http|https|ping)\s*[-:_]?\s*/i, "")
+    .replace(/^[→↗>-]+\s*/, "")
     .replace(/\s*\([^)]*\)\s*/g, " ")
     .trim();
-  if (cleaned.length <= 8) return cleaned || taskName;
-  return cleaned.slice(0, 8);
+  if (cleaned.length <= 12) return cleaned || taskName;
+  return cleaned.slice(0, 12);
 }
 
 export interface MatchedTaskPlan {
