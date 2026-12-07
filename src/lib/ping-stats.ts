@@ -56,9 +56,9 @@ export function healthLevelToHex(level: 0 | 1 | 2 | 3 | 4, isDark: boolean): str
     case 1:
       return isDark ? "#2dd49f" : "#059669";
     case 2:
-      return isDark ? "#e5c42e" : "#d97706";
+      return isDark ? "#eab308" : "#d97706";
     case 3:
-      return isDark ? "#f59e0b" : "#ea580c";
+      return isDark ? "#f97316" : "#ea580c";
     case 4:
       return isDark ? "#fb7185" : "#e11d48";
     default:
