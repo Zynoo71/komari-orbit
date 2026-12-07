@@ -45,8 +45,8 @@
         "options": "standard,compact,list",
         "default": "standard",
         "help": {
-          "zh-CN": "standard 标准大卡（3列）；compact 紧凑小卡（4列）；list 极简列表。",
-          "en": "standard (3-col), compact (4-col), or list."
+          "zh-CN": "standard 标准方卡（4列）；compact 紧凑方卡（5列）；list 极简列表。",
+          "en": "standard (4-col square), compact (5-col square), or list."
         }
       },
       {

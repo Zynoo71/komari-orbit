@@ -444,137 +444,141 @@ export function NodeCard({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl p-4 sm:p-[18px]",
+        "orbit-glass orbit-glass-interactive group relative flex min-h-[336px] cursor-pointer flex-col justify-between rounded-2xl p-4",
         isFocused && "orbit-glass-focused",
         m.isOffline && "opacity-75"
       )}
     >
-      <header className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <PresenceDot presence={node.presence} />
-          <h3 className="truncate text-[15px] font-semibold tracking-tight text-fg transition-colors group-hover:text-[var(--accent)]">
-            {node.name}
-          </h3>
-          {node.message?.trim() ? (
-            <span title={node.message.trim()} className="shrink-0 text-warn">
-              <AlertTriangle className="size-3.5" />
-            </span>
+      <div>
+        <header className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <PresenceDot presence={node.presence} />
+            <h3 className="truncate text-[14.5px] font-semibold tracking-tight text-fg transition-colors group-hover:text-[var(--accent)]">
+              {node.name}
+            </h3>
+            {node.message?.trim() ? (
+              <span title={node.message.trim()} className="shrink-0 text-warn">
+                <AlertTriangle className="size-3.5" />
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenPingConfig(node.uuid);
+              }}
+              className="flex size-6 items-center justify-center rounded-lg text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
+              title="配置该机 Ping 检测（最多 3 条）"
+              aria-label={`配置 ${node.name} 的 Ping 检测`}
+            >
+              <SlidersHorizontal className="size-3.5" />
+            </button>
+
+            <OsIcon os={node.os} className="size-[16px]" />
+            <FlagBadge region={node.region} />
+          </div>
+        </header>
+
+        <div className="mt-2.5 flex items-center justify-between gap-2">
+          <span
+            className={cn(
+              "orbit-pill tabular-nums",
+              m.isSyncing && "text-info",
+              m.isOffline && "text-bad"
+            )}
+          >
+            {m.uptimeBadge}
+          </span>
+
+          {m.priceLabel ? (
+            <span className="orbit-pill tabular-nums">{m.priceLabel}</span>
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenPingConfig(node.uuid);
-            }}
-            className="flex size-6 items-center justify-center rounded-lg text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
-            title="配置该机 Ping 检测（最多 3 条）"
-            aria-label={`配置 ${node.name} 的 Ping 检测`}
-          >
-            <SlidersHorizontal className="size-3.5" />
-          </button>
-
-          <OsIcon os={node.os} className="size-[17px]" />
-          <FlagBadge region={node.region} />
-        </div>
-      </header>
-
-      <div className="mt-2.5 flex items-center justify-between gap-2">
-        <span
-          className={cn(
-            "orbit-pill tabular-nums",
-            m.isSyncing && "text-info",
-            m.isOffline && "text-bad"
-          )}
-        >
-          {m.uptimeBadge}
-        </span>
-
-        {m.priceLabel ? (
-          <span className="orbit-pill tabular-nums">{m.priceLabel}</span>
-        ) : null}
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3.5">
-        <MetricRow
-          label="CPU"
-          percent={m.isOffline ? 0 : node.cpu}
-          sub={`${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
-        />
-        <MetricRow
-          label="内存"
-          percent={m.isOffline ? 0 : m.memPct}
-          sub={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
-        />
-        <MetricRow
-          label="硬盘"
-          percent={m.diskPct}
-          sub={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
-        />
-        <MetricRow
-          label="流量"
-          percent={m.limited ? m.trafficPct : 0}
-          highlightValue={m.limited}
-          sub={
-            m.limited
-              ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
-              : `${formatBytes(node.net_total_up + node.net_total_down)} 累计`
-          }
-        />
-      </div>
-
-      <div className="mt-4 grid grid-cols-3 gap-2">
-        <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2.5 py-2 text-[11.5px] tabular-nums">
-          <div className="flex items-center gap-1 truncate text-ok">
-            <ChevronUp className="size-3.5 shrink-0" />
-            <span className="truncate">
-              {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
-            </span>
-          </div>
-          <div className="flex items-center gap-1 truncate text-info">
-            <ChevronDown className="size-3.5 shrink-0" />
-            <span className="truncate">
-              {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
-            </span>
-          </div>
-        </div>
-
-        <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2.5 py-2 text-[11.5px] text-fg-muted tabular-nums">
-          <div className="flex items-center gap-1.5 truncate">
-            <ArrowUpFromLine className="size-3 shrink-0 opacity-75" />
-            <span className="truncate">{formatBytes(node.net_total_up)}</span>
-          </div>
-          <div className="flex items-center gap-1.5 truncate">
-            <ArrowDownToLine className="size-3 shrink-0 opacity-75" />
-            <span className="truncate">{formatBytes(node.net_total_down)}</span>
-          </div>
-        </div>
-
-        <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2.5 py-2 text-[11.5px] text-fg-muted tabular-nums">
-          <div className="flex items-center gap-1.5 truncate">
-            <CalendarDays className="size-3 shrink-0 opacity-75" />
-            <span
-              className={cn(
-                "truncate",
-                m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft <= 7 && "text-bad",
-                m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft > 7 && m.daysLeft <= 30 && "text-warn"
-              )}
-            >
-              {m.remainingDaysText}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 truncate">
-            <Coins className="size-3 shrink-0 opacity-75" />
-            <span className="truncate">
-              {m.paid ? formatMoney(m.remValue, m.nodeCurrency) : "-"}
-            </span>
-          </div>
+        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3.5">
+          <MetricRow
+            label="CPU"
+            percent={m.isOffline ? 0 : node.cpu}
+            sub={`${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
+          />
+          <MetricRow
+            label="内存"
+            percent={m.isOffline ? 0 : m.memPct}
+            sub={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
+          />
+          <MetricRow
+            label="硬盘"
+            percent={m.diskPct}
+            sub={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
+          />
+          <MetricRow
+            label="流量"
+            percent={m.limited ? m.trafficPct : 0}
+            highlightValue={m.limited}
+            sub={
+              m.limited
+                ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
+                : `${formatBytes(node.net_total_up + node.net_total_down)} 累计`
+            }
+          />
         </div>
       </div>
 
-      <PingDualWells slots={slots} loading={Boolean(bundle?.loading)} />
+      <div>
+        <div className="mt-4 grid grid-cols-3 gap-1.5">
+          <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2 py-2 text-[11px] tabular-nums">
+            <div className="flex items-center gap-0.5 truncate text-ok">
+              <ChevronUp className="size-3 shrink-0" />
+              <span className="truncate">
+                {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
+              </span>
+            </div>
+            <div className="flex items-center gap-0.5 truncate text-info">
+              <ChevronDown className="size-3 shrink-0" />
+              <span className="truncate">
+                {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
+              </span>
+            </div>
+          </div>
+
+          <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2 py-2 text-[11px] text-fg-muted tabular-nums">
+            <div className="flex items-center gap-1 truncate">
+              <ArrowUpFromLine className="size-3 shrink-0 opacity-75" />
+              <span className="truncate">{formatBytes(node.net_total_up)}</span>
+            </div>
+            <div className="flex items-center gap-1 truncate">
+              <ArrowDownToLine className="size-3 shrink-0 opacity-75" />
+              <span className="truncate">{formatBytes(node.net_total_down)}</span>
+            </div>
+          </div>
+
+          <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2 py-2 text-[11px] text-fg-muted tabular-nums">
+            <div className="flex items-center gap-1 truncate">
+              <CalendarDays className="size-3 shrink-0 opacity-75" />
+              <span
+                className={cn(
+                  "truncate",
+                  m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft <= 7 && "text-bad",
+                  m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft > 7 && m.daysLeft <= 30 && "text-warn"
+                )}
+              >
+                {m.remainingDaysText}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 truncate">
+              <Coins className="size-3 shrink-0 opacity-75" />
+              <span className="truncate">
+                {m.paid ? formatMoney(m.remValue, m.nodeCurrency) : "-"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <PingDualWells slots={slots} loading={Boolean(bundle?.loading)} />
+      </div>
     </article>
   );
 }
@@ -609,123 +613,131 @@ export function CompactNodeCard({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl p-3.5",
+        "orbit-glass orbit-glass-interactive group relative flex min-h-[256px] cursor-pointer flex-col justify-between rounded-2xl p-3.5",
         isFocused && "orbit-glass-focused",
         m.isOffline && "opacity-75"
       )}
     >
-      <header className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <PresenceDot presence={node.presence} size="sm" />
-          <h3 className="truncate text-[13.5px] font-semibold tracking-tight text-fg transition-colors group-hover:text-[var(--accent)]">
-            {node.name}
-          </h3>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenPingConfig(node.uuid);
-            }}
-            className="flex size-5 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
-            title="配置 Ping"
-            aria-label={`配置 ${node.name} 的 Ping 检测`}
-          >
-            <SlidersHorizontal className="size-3" />
-          </button>
-          <OsIcon os={node.os} className="size-3.5" />
-          <FlagBadge region={node.region} className="h-3 w-4.5" />
-        </div>
-      </header>
-
-      <div className="mt-3 grid grid-cols-2 gap-x-3.5 gap-y-2.5">
-        <CompactMetric
-          label="CPU"
-          percent={m.isOffline ? 0 : node.cpu}
-          title={`负载 ${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
-        />
-        <CompactMetric
-          label="内存"
-          percent={m.isOffline ? 0 : m.memPct}
-          title={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
-        />
-        <CompactMetric
-          label="硬盘"
-          percent={m.diskPct}
-          title={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
-        />
-        <CompactMetric
-          label="流量"
-          percent={m.limited ? m.trafficPct : 0}
-          highlight={m.limited}
-          title={
-            m.limited
-              ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
-              : `累计 ${formatBytes(node.net_total_up + node.net_total_down)}`
-          }
-        />
-      </div>
-
-      {/* Compact Speed + Expiry Row */}
-      <div className="orbit-well mt-3 flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[11px] tabular-nums">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex items-center gap-0.5 text-ok">
-            <ChevronUp className="size-3" />
-            {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
-          </span>
-          <span className="inline-flex items-center gap-0.5 text-info">
-            <ChevronDown className="size-3" />
-            {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
-          </span>
-        </div>
-        <span className="shrink-0 text-fg-muted">
-          {m.remainingDaysText !== "-" ? m.remainingDaysText : m.uptimeBadge}
-        </span>
-      </div>
-
-      {/* Compact Ping Strip (up to 3 calm rows with smooth SVG sparkline) */}
-      <div className="orbit-well mt-2 space-y-1.5 rounded-xl px-2.5 py-2">
-        {slots.length > 0 ? (
-          slots.map((s) => (
-            <div
-              key={s.taskId}
-              className="grid grid-cols-[minmax(44px,64px)_1fr_auto_auto] items-center gap-2 text-[11px] leading-tight tabular-nums"
-              title={`${s.taskName} → ${s.targetLabel}`}
-            >
-              <span className="truncate text-fg-muted">
-                {s.targetKind === "node" ? (
-                  <span className="mr-0.5 text-info">↗</span>
-                ) : null}
-                {s.label}
-              </span>
-
-              <PingSparkline slot={s} height={12} />
-
-              <span className={cn("w-10 text-right font-semibold", `health-text-${s.healthLevel}`)}>
-                {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
-              </span>
-
-              <span
-                className={cn(
-                  "w-8 text-right text-[10px]",
-                  s.lossPercent >= 5
-                    ? "text-bad"
-                    : s.lossPercent > 1
-                      ? "text-warn"
-                      : "text-fg-subtle"
-                )}
-              >
-                {s.lossPercent.toFixed(1)}%
-              </span>
-            </div>
-          ))
-        ) : (
-          <div className="text-center text-[11px] text-fg-subtle">
-            {bundle?.loading ? "读取延迟..." : "无 Ping 任务"}
+      <div>
+        <header className="flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <PresenceDot presence={node.presence} size="sm" />
+            <h3 className="truncate text-[13px] font-semibold tracking-tight text-fg transition-colors group-hover:text-[var(--accent)]">
+              {node.name}
+            </h3>
           </div>
-        )}
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenPingConfig(node.uuid);
+              }}
+              className="flex size-5 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
+              title="配置 Ping"
+              aria-label={`配置 ${node.name} 的 Ping 检测`}
+            >
+              <SlidersHorizontal className="size-3" />
+            </button>
+            <OsIcon os={node.os} className="size-3.5" />
+            <FlagBadge region={node.region} className="h-3 w-4.5" />
+          </div>
+        </header>
+
+        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
+          <CompactMetric
+            label="CPU"
+            percent={m.isOffline ? 0 : node.cpu}
+            title={`负载 ${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
+          />
+          <CompactMetric
+            label="内存"
+            percent={m.isOffline ? 0 : m.memPct}
+            title={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
+          />
+          <CompactMetric
+            label="硬盘"
+            percent={m.diskPct}
+            title={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
+          />
+          <CompactMetric
+            label="流量"
+            percent={m.limited ? m.trafficPct : 0}
+            highlight={m.limited}
+            title={
+              m.limited
+                ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
+                : `累计 ${formatBytes(node.net_total_up + node.net_total_down)}`
+            }
+          />
+        </div>
+      </div>
+
+      <div>
+        {/* Compact Speed + Expiry Row */}
+        <div className="orbit-well mt-3 flex items-center justify-between gap-1.5 rounded-xl px-2 py-1.5 text-[10.5px] tabular-nums">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="inline-flex items-center gap-0.5 truncate text-ok">
+              <ChevronUp className="size-2.5 shrink-0" />
+              <span className="truncate">
+                {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-0.5 truncate text-info">
+              <ChevronDown className="size-2.5 shrink-0" />
+              <span className="truncate">
+                {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
+              </span>
+            </span>
+          </div>
+          <span className="shrink-0 text-fg-muted">
+            {m.remainingDaysText !== "-" ? m.remainingDaysText : m.uptimeBadge}
+          </span>
+        </div>
+
+        {/* Compact Ping Strip (up to 3 calm rows with smooth SVG sparkline) */}
+        <div className="orbit-well mt-2 space-y-1.5 rounded-xl px-2.5 py-2">
+          {slots.length > 0 ? (
+            slots.map((s) => (
+              <div
+                key={s.taskId}
+                className="grid grid-cols-[minmax(38px,54px)_1fr_auto_auto] items-center gap-1.5 text-[10.5px] leading-tight tabular-nums"
+                title={`${s.taskName} → ${s.targetLabel}`}
+              >
+                <span className="truncate text-fg-muted">
+                  {s.targetKind === "node" ? (
+                    <span className="mr-0.5 text-info">↗</span>
+                  ) : null}
+                  {s.label}
+                </span>
+
+                <PingSparkline slot={s} height={11} />
+
+                <span className={cn("w-9 text-right font-semibold", `health-text-${s.healthLevel}`)}>
+                  {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
+                </span>
+
+                <span
+                  className={cn(
+                    "w-7 text-right text-[10px]",
+                    s.lossPercent >= 5
+                      ? "text-bad"
+                      : s.lossPercent > 1
+                        ? "text-warn"
+                        : "text-fg-subtle"
+                  )}
+                >
+                  {s.lossPercent.toFixed(0)}%
+                </span>
+              </div>
+            ))
+          ) : (
+            <div className="text-center text-[11px] text-fg-subtle">
+              {bundle?.loading ? "读取延迟..." : "无 Ping 任务"}
+            </div>
+          )}
+        </div>
       </div>
     </article>
   );
