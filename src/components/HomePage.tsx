@@ -1,0 +1,150 @@
+import { useMemo, useState } from "react";
+import { useApp } from "@/contexts/AppContext";
+import { getDaysUntilExpired } from "@/lib/billing";
+import { getTrafficUsedPercentage } from "@/lib/metrics";
+import { getRegionLabel } from "@/lib/region";
+import { NodeCard } from "./NodeCard";
+import { OrbitGlobe } from "./OrbitGlobe";
+import { StatsBar } from "./StatsBar";
+import { Toolbar, type SortKey, type StatusFilter } from "./Toolbar";
+
+export function HomePage({
+  onOpenPingConfig,
+}: {
+  onOpenPingConfig: (nodeUuid?: string) => void;
+}) {
+  const { nodes, pingBundles, error, loading, refresh } = useApp();
+
+  const [selectedGroup, setSelectedGroup] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [sortBy, setSortBy] = useState<SortKey>("default");
+
+  const groups = useMemo(() => {
+    const set = new Set<string>();
+    for (const n of nodes) {
+      if (n.group?.trim()) set.add(n.group.trim());
+    }
+    return [...set];
+  }, [nodes]);
+
+  const filteredNodes = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+
+    const matched = nodes.filter((node) => {
+      if (selectedGroup !== "ALL" && node.group?.trim() !== selectedGroup) {
+        return false;
+      }
+      if (statusFilter === "online" && node.presence !== "online") return false;
+      if (statusFilter === "offline" && node.presence !== "offline") return false;
+      if (keyword) {
+        const hay = [
+          node.name,
+          node.group,
+          node.tags,
+          node.region,
+          getRegionLabel(node.region),
+          node.os,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(keyword)) return false;
+      }
+      return true;
+    });
+
+    if (sortBy === "default") return matched;
+
+    return [...matched].sort((a, b) => {
+      switch (sortBy) {
+        case "latency": {
+          const la = pingBundles[a.uuid]?.avgLatencyMs ?? Number.POSITIVE_INFINITY;
+          const lb = pingBundles[b.uuid]?.avgLatencyMs ?? Number.POSITIVE_INFINITY;
+          return la - lb;
+        }
+        case "cpu":
+          return b.cpu - a.cpu;
+        case "traffic":
+          return getTrafficUsedPercentage(b) - getTrafficUsedPercentage(a);
+        case "speed":
+          return b.net_in + b.net_out - (a.net_in + a.net_out);
+        case "expire": {
+          const da = getDaysUntilExpired(a.expired_at) ?? Number.POSITIVE_INFINITY;
+          const db = getDaysUntilExpired(b.expired_at) ?? Number.POSITIVE_INFINITY;
+          return da - db;
+        }
+        default:
+          return a.weight - b.weight;
+      }
+    });
+  }, [nodes, selectedGroup, statusFilter, search, sortBy, pingBundles]);
+
+  if (loading && nodes.length === 0) {
+    return (
+      <div className="space-y-4">
+        <div className="orbit-glass h-24 animate-pulse rounded-2xl" />
+        <div className="orbit-glass h-72 animate-pulse rounded-2xl" />
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="orbit-glass h-60 animate-pulse rounded-2xl" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="orbit-glass rounded-2xl p-8 text-center">
+        <p className="text-sm text-bad">{error}</p>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          className="orbit-btn orbit-btn-primary mt-4"
+        >
+          重试连接
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <StatsBar />
+
+      <OrbitGlobe onOpenPingConfig={onOpenPingConfig} />
+
+      <Toolbar
+        groups={groups}
+        selectedGroup={selectedGroup}
+        onSelectGroup={setSelectedGroup}
+        search={search}
+        onSearchChange={setSearch}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        totalMatched={filteredNodes.length}
+      />
+
+      {filteredNodes.length > 0 ? (
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          {filteredNodes.map((node) => (
+            <NodeCard
+              key={node.uuid}
+              node={node}
+              onOpenPingConfig={(uuid) => onOpenPingConfig(uuid)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="orbit-glass rounded-2xl p-10 text-center">
+          <p className="text-sm font-medium">没有符合当前筛选条件的节点</p>
+          <p className="mt-1 text-xs text-fg-muted">
+            可尝试清空关键词或切换回“全部节点”
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

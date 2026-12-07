@@ -1,0 +1,376 @@
+import type {
+  HistoryRecord,
+  LiveStatusMap,
+  MetricDefinition,
+  NodeData,
+  PingHistoryResponse,
+  PingMetricStatsResponse,
+  PingRecord,
+  PingTask,
+  PublicInfo,
+} from "@/types/komari";
+
+const GiB = 1024 ** 3;
+const TiB = 1024 ** 4;
+const now = Date.now();
+const daysFromNow = (d: number) => new Date(now + d * 86_400_000).toISOString();
+
+export const MOCK_PUBLIC_INFO: PublicInfo = {
+  sitename: "Komari Orbit",
+  description: "Global Edge Telemetry & Ping Topology",
+  theme_settings: {
+    defaultAppearance: "dark",
+    enableBlur: true,
+    assetCurrency: "CNY",
+    showGlobe: true,
+    globeAutoRotate: true,
+    globeDefaultHub: "上海",
+    pingWindowHours: 1,
+    pingMetricMode: "latest",
+    showStatsBar: true,
+    showAssets: true,
+  },
+};
+
+export const MOCK_METRIC_DEFINITIONS: MetricDefinition[] = [
+  { name: "cpu.usage", retention_days: 30 },
+  { name: "memory.used", retention_days: 30 },
+  { name: "disk.used", retention_days: 30 },
+  { name: "net.in.rate", retention_days: 30 },
+  { name: "net.out.rate", retention_days: 30 },
+  { name: "ping.latency_ms", retention_days: 7 },
+];
+
+export const MOCK_NODES: NodeData[] = [
+  {
+    uuid: "mock-hk-01",
+    name: "HK-TKO-CN2",
+    cpu_name: "AMD EPYC 7763",
+    virtualization: "KVM",
+    arch: "amd64",
+    cpu_cores: 2,
+    os: "Debian 12",
+    kernel_version: "6.1.0-25",
+    gpu_name: "",
+    region: "🇭🇰",
+    mem_total: 2 * GiB,
+    disk_total: 40 * GiB,
+    weight: 1,
+    price: 36,
+    billing_cycle: 30,
+    currency: "CNY",
+    expired_at: daysFromNow(18),
+    group: "亚太精品",
+    tags: "CN2 GIA;三网直连",
+    traffic_limit: 1 * TiB,
+    traffic_limit_type: "max",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    uuid: "mock-jp-01",
+    name: "JP-Tokyo-IIJ",
+    cpu_name: "AMD EPYC 9654",
+    virtualization: "KVM",
+    arch: "amd64",
+    cpu_cores: 4,
+    os: "Ubuntu 24.04",
+    kernel_version: "6.8.0-45",
+    gpu_name: "",
+    region: "🇯🇵",
+    mem_total: 4 * GiB,
+    disk_total: 60 * GiB,
+    weight: 2,
+    price: 9.9,
+    billing_cycle: 30,
+    currency: "USD",
+    expired_at: daysFromNow(24),
+    group: "亚太精品",
+    tags: "IIJ;解锁流媒体",
+    traffic_limit: 2 * TiB,
+    traffic_limit_type: "sum",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    uuid: "mock-sg-01",
+    name: "SG-Equinix-01",
+    cpu_name: "Intel Xeon Gold 6338",
+    virtualization: "KVM",
+    arch: "amd64",
+    cpu_cores: 2,
+    os: "Debian 12",
+    kernel_version: "6.1.0-22",
+    gpu_name: "",
+    region: "🇸🇬",
+    mem_total: 4 * GiB,
+    disk_total: 80 * GiB,
+    weight: 3,
+    price: 49,
+    billing_cycle: 365,
+    currency: "USD",
+    expired_at: daysFromNow(142),
+    group: "亚太精品",
+    tags: "新加坡;落地",
+    traffic_limit: 4 * TiB,
+    traffic_limit_type: "max",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    uuid: "mock-us-lax",
+    name: "US-LAX-9929",
+    cpu_name: "AMD Ryzen 9 7950X",
+    virtualization: "KVM",
+    arch: "amd64",
+    cpu_cores: 4,
+    os: "Ubuntu 24.04",
+    kernel_version: "6.8.0-41",
+    gpu_name: "",
+    region: "🇺🇸",
+    mem_total: 8 * GiB,
+    disk_total: 120 * GiB,
+    weight: 4,
+    price: 58,
+    billing_cycle: 365,
+    currency: "USD",
+    expired_at: daysFromNow(6),
+    group: "美西优化",
+    tags: "AS9929;CMIN2",
+    traffic_limit: 3 * TiB,
+    traffic_limit_type: "sum",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    uuid: "mock-de-fra",
+    name: "DE-Frankfurt-Core",
+    cpu_name: "AMD EPYC 7502P",
+    virtualization: "KVM",
+    arch: "amd64",
+    cpu_cores: 4,
+    os: "AlmaLinux 9",
+    kernel_version: "5.14.0-427",
+    gpu_name: "",
+    region: "🇩🇪",
+    mem_total: 8 * GiB,
+    disk_total: 160 * GiB,
+    weight: 5,
+    price: 4.5,
+    billing_cycle: 30,
+    currency: "EUR",
+    expired_at: daysFromNow(85),
+    group: "欧洲骨干",
+    tags: "DE-CIX;大盘",
+    traffic_limit: 20 * TiB,
+    traffic_limit_type: "out" as "up",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    uuid: "mock-uk-lon",
+    name: "UK-London-Edge",
+    cpu_name: "Intel Xeon Platinum 8358",
+    virtualization: "KVM",
+    arch: "amd64",
+    cpu_cores: 2,
+    os: "Debian 12",
+    kernel_version: "6.1.0-25",
+    gpu_name: "",
+    region: "🇬🇧",
+    mem_total: 2 * GiB,
+    disk_total: 40 * GiB,
+    weight: 6,
+    price: 22,
+    billing_cycle: 365,
+    currency: "GBP",
+    expired_at: daysFromNow(210),
+    group: "欧洲骨干",
+    tags: "原生IP",
+    traffic_limit: 2 * TiB,
+    traffic_limit_type: "max",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    uuid: "mock-us-nyc",
+    name: "US-NYC-Backup",
+    cpu_name: "Intel Xeon E5-2699",
+    virtualization: "KVM",
+    arch: "amd64",
+    cpu_cores: 2,
+    os: "Ubuntu 22.04",
+    kernel_version: "5.15.0-112",
+    gpu_name: "",
+    region: "🇺🇸",
+    mem_total: 2 * GiB,
+    disk_total: 50 * GiB,
+    weight: 7,
+    price: 15,
+    billing_cycle: 365,
+    currency: "USD",
+    expired_at: daysFromNow(45),
+    group: "美东节点",
+    tags: "备用",
+    traffic_limit: 1 * TiB,
+    traffic_limit_type: "max",
+    updated_at: new Date(now - 3600_000).toISOString(),
+  },
+];
+
+const MOCK_TASKS_BY_NODE: Record<
+  string,
+  Array<{ id: number; name: string; baseMs: number; jitter: number; lossRate: number }>
+> = {
+  "mock-hk-01": [
+    { id: 101, name: "上海电信", baseMs: 28, jitter: 4, lossRate: 0.002 },
+    { id: 102, name: "广州移动", baseMs: 14, jitter: 3, lossRate: 0.001 },
+    { id: 103, name: "北京联通", baseMs: 42, jitter: 5, lossRate: 0.005 },
+    { id: 104, name: "东京 Equinix", baseMs: 46, jitter: 3, lossRate: 0 },
+  ],
+  "mock-jp-01": [
+    { id: 201, name: "上海电信", baseMs: 56, jitter: 8, lossRate: 0.008 },
+    { id: 202, name: "北京联通", baseMs: 68, jitter: 7, lossRate: 0.004 },
+    { id: 203, name: "广州移动", baseMs: 74, jitter: 9, lossRate: 0.012 },
+    { id: 204, name: "新加坡 SG", baseMs: 72, jitter: 4, lossRate: 0 },
+  ],
+  "mock-sg-01": [
+    { id: 301, name: "广州移动", baseMs: 45, jitter: 6, lossRate: 0.006 },
+    { id: 302, name: "上海电信", baseMs: 82, jitter: 12, lossRate: 0.015 },
+    { id: 303, name: "香港 HK", baseMs: 36, jitter: 3, lossRate: 0 },
+    { id: 304, name: "法兰克福 DE", baseMs: 164, jitter: 10, lossRate: 0.003 },
+  ],
+  "mock-us-lax": [
+    { id: 401, name: "上海电信", baseMs: 142, jitter: 11, lossRate: 0.012 },
+    { id: 402, name: "北京联通", baseMs: 156, jitter: 14, lossRate: 0.018 },
+    { id: 403, name: "广州移动", baseMs: 168, jitter: 15, lossRate: 0.024 },
+    { id: 404, name: "Cloudflare 1.1.1.1", baseMs: 12, jitter: 2, lossRate: 0 },
+  ],
+  "mock-de-fra": [
+    { id: 501, name: "伦敦 London", baseMs: 14, jitter: 2, lossRate: 0 },
+    { id: 502, name: "北京联通", baseMs: 188, jitter: 16, lossRate: 0.028 },
+    { id: 503, name: "纽约 NYC", baseMs: 88, jitter: 6, lossRate: 0.004 },
+    { id: 504, name: "上海电信", baseMs: 235, jitter: 24, lossRate: 0.068 },
+  ],
+  "mock-uk-lon": [
+    { id: 601, name: "法兰克福 FRA", baseMs: 15, jitter: 2, lossRate: 0 },
+    { id: 602, name: "纽约 NYC", baseMs: 74, jitter: 5, lossRate: 0.002 },
+    { id: 603, name: "上海电信", baseMs: 252, jitter: 22, lossRate: 0.082 },
+  ],
+  "mock-us-nyc": [
+    { id: 701, name: "洛杉矶 LAX", baseMs: 65, jitter: 4, lossRate: 0 },
+    { id: 702, name: "伦敦 London", baseMs: 74, jitter: 5, lossRate: 0.01 },
+  ],
+};
+
+function seededRandom(seed: number): () => number {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+let tick = 0;
+
+export function createMockLiveMap(): LiveStatusMap {
+  tick += 1;
+  const map: LiveStatusMap = {};
+
+  MOCK_NODES.forEach((node, idx) => {
+    const isOffline = node.uuid === "mock-us-nyc";
+    const wave = Math.sin(tick * 0.4 + idx * 1.3);
+    const cpu = isOffline ? 0 : Math.max(4, Math.min(92, 18 + idx * 9 + wave * 12));
+    const ramRatio = isOffline ? 0 : Math.min(0.86, 0.34 + idx * 0.07 + wave * 0.03);
+    const diskRatio = Math.min(0.82, 0.28 + idx * 0.08);
+    const netIn = isOffline ? 0 : Math.max(120_000, (1.8 + idx * 1.4 + wave) * 1024 * 1024);
+    const netOut = isOffline ? 0 : Math.max(250_000, (3.2 + idx * 2.1 - wave) * 1024 * 1024);
+
+    map[node.uuid] = {
+      time: new Date().toISOString(),
+      cpu,
+      ram: Math.round(node.mem_total * ramRatio),
+      disk: Math.round(node.disk_total * diskRatio),
+      load: Number((cpu / 40).toFixed(2)),
+      load5: Number((cpu / 44).toFixed(2)),
+      load15: Number((cpu / 48).toFixed(2)),
+      net_in: Math.round(netIn),
+      net_out: Math.round(netOut),
+      net_total_up: Math.round(node.traffic_limit * (0.18 + idx * 0.09)),
+      net_total_down: Math.round(node.traffic_limit * (0.14 + idx * 0.07)),
+      uptime: isOffline ? 0 : (14 + idx * 19) * 86400 + tick * 2,
+      process: isOffline ? 0 : 92 + idx * 14,
+      connections: isOffline ? 0 : 120 + idx * 45 + Math.round(wave * 20),
+      connections_udp: isOffline ? 0 : 18 + idx * 6,
+      online: !isOffline,
+      message: node.uuid === "mock-us-lax" ? "流量使用接近阈值" : "",
+    };
+  });
+
+  return map;
+}
+
+export function createMockPingHistory(
+  uuid: string,
+  hours = 1
+): { history: PingHistoryResponse; stats: PingMetricStatsResponse } {
+  const defs = MOCK_TASKS_BY_NODE[uuid] ?? MOCK_TASKS_BY_NODE["mock-hk-01"];
+  const tasks: PingTask[] = defs.map((d) => ({ id: d.id, name: d.name }));
+  const records: PingRecord[] = [];
+  const stats = [];
+
+  const pointsPerTask = Math.min(180, Math.max(36, hours * 36));
+  const stepMs = (hours * 3600_000) / pointsPerTask;
+  const end = Date.now();
+
+  for (const def of defs) {
+    const rand = seededRandom(def.id * 97 + hours * 13);
+    let validCount = 0;
+    for (let i = 0; i < pointsPerTask; i++) {
+      const ts = new Date(end - (pointsPerTask - 1 - i) * stepMs).toISOString();
+      const lost = rand() < def.lossRate;
+      if (lost) {
+        records.push({ task_id: def.id, time: ts, value: -1 });
+      } else {
+        validCount += 1;
+        const drift = Math.sin(i * 0.25) * def.jitter * 0.6;
+        const spike = rand() > 0.94 ? def.jitter * 1.8 : 0;
+        const ms = Math.max(1, def.baseMs + drift + (rand() - 0.5) * def.jitter + spike);
+        records.push({ task_id: def.id, time: ts, value: Number(ms.toFixed(1)) });
+      }
+    }
+    stats.push({
+      entity_id: uuid,
+      task_id: String(def.id),
+      total: pointsPerTask,
+      valid: validCount,
+      loss: Number((((pointsPerTask - validCount) / pointsPerTask) * 100).toFixed(2)),
+      loss_approximate: false,
+    });
+  }
+
+  return {
+    history: { tasks, records },
+    stats: { stats },
+  };
+}
+
+export function createMockLoadHistory(uuid: string, hours = 24): HistoryRecord[] {
+  const node = MOCK_NODES.find((n) => n.uuid === uuid) ?? MOCK_NODES[0];
+  const rand = seededRandom(node.weight * 313 + hours * 17);
+  const count = Math.min(144, Math.max(36, hours * 6));
+  const stepMs = (hours * 3600_000) / count;
+  const end = Date.now();
+  const out: HistoryRecord[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const wave = Math.sin(i * 0.18) * 14;
+    const cpu = Math.max(3, Math.min(95, 24 + node.weight * 5 + wave + (rand() - 0.5) * 12));
+    const ram = Math.round(node.mem_total * Math.min(0.9, 0.38 + node.weight * 0.04 + (rand() - 0.5) * 0.08));
+    const disk = Math.round(node.disk_total * Math.min(0.85, 0.3 + node.weight * 0.06));
+    out.push({
+      time: new Date(end - (count - 1 - i) * stepMs).toISOString(),
+      cpu: Number(cpu.toFixed(1)),
+      ram,
+      disk,
+      net_in: Math.round((1.5 + rand() * 5) * 1024 * 1024),
+      net_out: Math.round((2.2 + rand() * 7) * 1024 * 1024),
+    });
+  }
+  return out;
+}
