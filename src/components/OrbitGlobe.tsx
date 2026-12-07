@@ -237,10 +237,11 @@ function shortestAngleDelta(from: number, to: number): number {
  */
 function relaxLabels(labels: PendingLabel[], width: number, height: number): void {
   const padX = 10;
-  const padY = 12;
+  const padTop = 30;
+  const padBottom = 34;
   const gap = 5;
 
-  for (let iter = 0; iter < 10; iter++) {
+  for (let iter = 0; iter < 12; iter++) {
     let moved = false;
     for (let i = 0; i < labels.length; i++) {
       for (let j = i + 1; j < labels.length; j++) {
@@ -265,10 +266,10 @@ function relaxLabels(labels: PendingLabel[], width: number, height: number): voi
       }
     }
 
-    // Keep inside canvas safe area
+    // Keep inside canvas safe area (avoid overlapping top status tag & bottom city pills)
     for (const lb of labels) {
       lb.x = Math.max(padX + lb.w * 0.5, Math.min(width - padX - lb.w * 0.5, lb.x));
-      lb.y = Math.max(padY + lb.h * 0.5, Math.min(height - padY - lb.h * 0.5, lb.y));
+      lb.y = Math.max(padTop + lb.h * 0.5, Math.min(height - padBottom - lb.h * 0.5, lb.y));
     }
     if (!moved) break;
   }
@@ -808,52 +809,76 @@ export function OrbitGlobe() {
             ctx.fill();
           }
 
-          // Collect focused destination pill for collision-free placement
-          const lIdx = arc.labelSampleIdx;
-          if (focusId && arcZ[lIdx] > 0.01) {
-            const ax = arcX[lIdx];
-            const ay = arcY[lIdx];
-
-            if (!arc.isLocalLoop) {
-              ctx.beginPath();
-              ctx.arc(ax, ay, 2.6, 0, Math.PI * 2);
-              ctx.fillStyle = arcColor;
-              ctx.globalAlpha = 0.95;
-              ctx.fill();
+          // Collect focused destination pill — fall back to last visible horizon point when target sits on far hemisphere
+          if (focusId) {
+            let anchorIdx = arc.labelSampleIdx;
+            let isHorizonAnchor = false;
+            if (arcZ[anchorIdx] <= 0.01) {
+              anchorIdx = -1;
+              for (let i = ARC_STEPS; i >= 1; i--) {
+                if (arcZ[i] > -0.02) {
+                  anchorIdx = i;
+                  isHorizonAnchor = true;
+                  break;
+                }
+              }
             }
 
-            const prefix = arc.targetKind === "node" ? "↗ " : "";
-            const text = `${prefix}${arc.label} ${
-              arc.latencyMs !== null ? `${Math.round(arc.latencyMs)}ms` : "-"
-            }`;
-            const w = ctx.measureText(text).width + 12;
-            const h = 18;
+            if (anchorIdx >= 0) {
+              const ax = arcX[anchorIdx];
+              const ay = arcY[anchorIdx];
 
-            // Push initial label position radially away from the arc origin so tight hubs fan outward
-            const ox = arcX[0];
-            const oy = arcY[0];
-            let dx = ax - ox;
-            let dy = ay - oy;
-            const dLen = Math.hypot(dx, dy);
-            if (dLen < 4) {
-              const ang = pendingLabels.length * 2.1 - 0.8;
-              dx = Math.cos(ang);
-              dy = Math.sin(ang);
-            } else {
-              dx /= dLen;
-              dy /= dLen;
+              if (!arc.isLocalLoop) {
+                ctx.beginPath();
+                ctx.arc(ax, ay, isHorizonAnchor ? 2.8 : 2.6, 0, Math.PI * 2);
+                if (isHorizonAnchor) {
+                  // Subtle hollow beacon signals the route continues over the horizon to the far side
+                  ctx.fillStyle = dark ? "#07090d" : "#f4f6f9";
+                  ctx.globalAlpha = 0.95;
+                  ctx.fill();
+                  ctx.strokeStyle = arcColor;
+                  ctx.lineWidth = 1.4;
+                  ctx.stroke();
+                } else {
+                  ctx.fillStyle = arcColor;
+                  ctx.globalAlpha = 0.95;
+                  ctx.fill();
+                }
+              }
+
+              const prefix = arc.targetKind === "node" ? "↗ " : "";
+              const text = `${prefix}${arc.label} ${
+                arc.latencyMs !== null ? `${Math.round(arc.latencyMs)}ms` : "-"
+              }`;
+              const w = ctx.measureText(text).width + 14;
+              const h = 18;
+
+              // Push initial label position radially away from the arc origin (or globe center on horizon)
+              const refX = isHorizonAnchor ? cx : arcX[0];
+              const refY = isHorizonAnchor ? cy : arcY[0];
+              let dx = ax - refX;
+              let dy = ay - refY;
+              const dLen = Math.hypot(dx, dy);
+              if (dLen < 4) {
+                const ang = pendingLabels.length * 2.1 - 0.8;
+                dx = Math.cos(ang);
+                dy = Math.sin(ang);
+              } else {
+                dx /= dLen;
+                dy /= dLen;
+              }
+
+              pendingLabels.push({
+                anchorX: ax,
+                anchorY: ay,
+                x: ax + dx * (w * 0.45 + 14),
+                y: ay + dy * 18,
+                w,
+                h,
+                text,
+                color: arcColor,
+              });
             }
-
-            pendingLabels.push({
-              anchorX: ax,
-              anchorY: ay,
-              x: ax + dx * (w * 0.45 + 14),
-              y: ay + dy * 18,
-              w,
-              h,
-              text,
-              color: arcColor,
-            });
           }
         }
       }
