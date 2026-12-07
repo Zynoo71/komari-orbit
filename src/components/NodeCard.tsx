@@ -228,15 +228,15 @@ function PingDualWells({
   slots: ResolvedPingSlot[];
   loading: boolean;
 }) {
-  // 1 slot -> classic twin wells (Latency | Loss) with calmed soft bars
+  // 1 slot -> classic twin wells (Latency | Loss) with calmed soft bars, height-matched to 3-row panel
   if (slots.length === 1) {
     const s = slots[0];
     return (
-      <div className="mt-3 grid grid-cols-2 gap-2.5">
-        <div className="orbit-well rounded-xl px-3 py-2.5">
+      <div className="mt-3 grid min-h-[78px] grid-cols-2 gap-2.5">
+        <div className="orbit-well flex flex-col justify-center rounded-xl px-3 py-2.5">
           <div className="mb-2 flex items-baseline justify-between gap-2 text-[12px]">
             <span className="truncate text-fg-muted" title={s.taskName}>
-              延迟 · {s.targetKind === "node" ? "↗ " : ""}
+              {s.targetKind === "node" ? "↗ " : ""}
               {s.label}
             </span>
             <span className={cn("shrink-0 font-semibold tabular-nums", `health-text-${s.healthLevel}`)}>
@@ -246,7 +246,7 @@ function PingDualWells({
           <PingBarStrip slot={s} kind="latency" />
         </div>
 
-        <div className="orbit-well rounded-xl px-3 py-2.5">
+        <div className="orbit-well flex flex-col justify-center rounded-xl px-3 py-2.5">
           <div className="mb-2 flex items-baseline justify-between gap-2 text-[12px]">
             <span className="text-fg-muted">丢包</span>
             <span
@@ -271,11 +271,11 @@ function PingDualWells({
   // 2–3 slots -> unified calm well with crisp SVG sparkline per probe
   if (slots.length > 1) {
     return (
-      <div className="orbit-well mt-3 space-y-2 rounded-xl px-3 py-2.5">
+      <div className="orbit-well mt-3 flex min-h-[78px] flex-col justify-center gap-2 rounded-xl px-3 py-2.5">
         {slots.map((s) => (
           <div
             key={s.taskId}
-            className="grid grid-cols-[minmax(58px,84px)_1fr_auto_auto] items-center gap-2.5 text-[11.5px] leading-none"
+            className="grid grid-cols-[minmax(64px,92px)_1fr_auto_auto] items-center gap-2.5 text-[11.5px] leading-none"
             title={`${s.taskName} → ${s.targetLabel}`}
           >
             <span className="truncate text-fg-muted">
@@ -315,9 +315,9 @@ function PingDualWells({
   }
 
   return (
-    <div className="mt-3 grid grid-cols-2 gap-2.5">
+    <div className="mt-3 grid min-h-[78px] grid-cols-2 gap-2.5">
       {["延迟", "丢包"].map((title) => (
-        <div key={title} className="orbit-well rounded-xl px-3 py-2.5">
+        <div key={title} className="orbit-well flex flex-col justify-center rounded-xl px-3 py-2.5">
           <div className="mb-2 flex items-baseline justify-between text-[12px]">
             <span className="text-fg-muted">{title}</span>
             <span className="text-fg-subtle tabular-nums">
@@ -426,7 +426,7 @@ export function NodeCard({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "orbit-glass orbit-glass-interactive group relative flex min-h-[336px] cursor-pointer flex-col justify-between rounded-2xl p-4",
+        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl p-4",
         isFocused && "orbit-glass-focused",
         m.isOffline && "opacity-75"
       )}
@@ -595,7 +595,7 @@ export function CompactNodeCard({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "orbit-glass orbit-glass-interactive group relative flex min-h-[272px] cursor-pointer flex-col justify-between rounded-2xl p-3",
+        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl p-3",
         isFocused && "orbit-glass-focused",
         m.isOffline && "opacity-75"
       )}
@@ -723,13 +723,50 @@ export function CompactNodeCard({
           </div>
         </div>
 
-        {/* Row 5: Ping Sparklines (up to 3 calm rows) */}
-        <div className="orbit-well mt-2 space-y-1 rounded-lg px-2 py-1.5">
-          {slots.length > 0 ? (
+        {/* Row 5: Fixed-height Ping Well so neighboring cards stay 100% horizontally aligned */}
+        <div className="orbit-well mt-2 flex min-h-[58px] flex-col justify-center gap-1 rounded-lg px-2.5 py-2">
+          {slots.length === 1 ? (
+            (() => {
+              const s = slots[0];
+              return (
+                <div
+                  className="space-y-1.5 text-[10.5px] leading-tight tabular-nums"
+                  title={`${s.taskName} → ${s.targetLabel}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-fg-muted">
+                      {s.targetKind === "node" ? (
+                        <span className="mr-0.5 text-info">↗</span>
+                      ) : null}
+                      {s.label}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className={cn("font-semibold", `health-text-${s.healthLevel}`)}>
+                        {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"}
+                      </span>
+                      <span
+                        className={cn(
+                          "text-[10px]",
+                          s.lossPercent >= 5
+                            ? "text-bad"
+                            : s.lossPercent > 1
+                              ? "text-warn"
+                              : "text-fg-subtle"
+                        )}
+                      >
+                        {s.lossPercent.toFixed(0)}%
+                      </span>
+                    </div>
+                  </div>
+                  <PingSparkline slot={s} height={18} />
+                </div>
+              );
+            })()
+          ) : slots.length > 1 ? (
             slots.map((s) => (
               <div
                 key={s.taskId}
-                className="grid grid-cols-[minmax(36px,50px)_1fr_auto_auto] items-center gap-1.5 text-[10px] leading-tight tabular-nums"
+                className="grid grid-cols-[minmax(48px,68px)_1fr_auto_auto] items-center gap-1.5 text-[10px] leading-tight tabular-nums"
                 title={`${s.taskName} → ${s.targetLabel}`}
               >
                 <span className="truncate text-fg-muted">
