@@ -211,6 +211,8 @@ export interface PingRule {
   color: string;
   /** Optional city/country name or "lat,lon" for globe ping arc destination */
   targetGeo?: string;
+  /** Optional target monitored node UUID/name (host rule for Node-to-Node arcs) */
+  targetNodeUuid?: string;
 }
 
 export interface NodePingSlotOverride {

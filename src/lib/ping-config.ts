@@ -130,6 +130,7 @@ export function parsePingConfigJson(
             match: r.match.trim(),
             color: r.color || SLOT_PALETTE[idx % SLOT_PALETTE.length],
             targetGeo: r.targetGeo?.trim() || undefined,
+            targetNodeUuid: r.targetNodeUuid?.trim() || undefined,
           }))
       : fallback.rules;
 
@@ -303,7 +304,11 @@ export function selectPingTasksForNode(
           matchedRule?.color ||
           SLOT_PALETTE[plans.length % SLOT_PALETTE.length],
         targetGeo: slot.targetGeo?.trim() || matchedRule?.targetGeo,
-        targetNodeUuid: slot.targetNodeUuid?.trim() || undefined,
+        targetNodeUuid:
+          slot.targetNodeUuid?.trim() ||
+          (matchedRule?.targetNodeUuid && matchedRule.targetNodeUuid !== nodeUuid
+            ? matchedRule.targetNodeUuid
+            : undefined),
       });
     }
     return plans;
@@ -322,6 +327,10 @@ export function selectPingTasksForNode(
       label: rule.label || shortenTaskName(task.name),
       color: rule.color || SLOT_PALETTE[plans.length % SLOT_PALETTE.length],
       targetGeo: rule.targetGeo,
+      targetNodeUuid:
+        rule.targetNodeUuid && rule.targetNodeUuid !== nodeUuid
+          ? rule.targetNodeUuid
+          : undefined,
     });
   }
 
