@@ -1,12 +1,19 @@
 import { convertNodeStatsToLiveStatus } from "./metrics";
 import {
+  addMockAdminPingTask,
   createMockLoadHistory,
   createMockPingHistory,
+  editMockAdminPingTask,
+  getMockAdminClients,
+  getMockAdminPingTasks,
   MOCK_METRIC_DEFINITIONS,
   MOCK_NODES,
   MOCK_PUBLIC_INFO,
 } from "./mock-data";
 import type {
+  AdminClientInfo,
+  AdminPingProtocol,
+  AdminPingTask,
   HistoryRecord,
   LiveStatusMap,
   MetricDefinition,
@@ -213,5 +220,199 @@ export async function saveThemeSettingsToServer(
     if (body?.status === "error") {
       throw new Error(body.message || "保存主题设置失败");
     }
+  }
+}
+
+function unwrapAdminData<T>(raw: unknown): T {
+  if (raw && typeof raw === "object" && "status" in raw) {
+    const env = raw as { status?: string; message?: string; data?: T };
+    if (env.status === "error") {
+      throw new Error(env.message || "Komari 后台接口返回错误");
+    }
+    if ("data" in env) return env.data as T;
+  }
+  if (raw && typeof raw === "object" && "data" in raw && !Array.isArray(raw)) {
+    return (raw as { data: T }).data;
+  }
+  return raw as T;
+}
+
+function normalizeAdminTask(raw: Partial<AdminPingTask>): AdminPingTask | null {
+  const id = Number(raw?.id);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  return {
+    id,
+    name: String(raw?.name ?? `Task #${id}`),
+    target: String(raw?.target ?? ""),
+    type: String(raw?.type ?? "icmp").toLowerCase(),
+    interval: Number(raw?.interval) > 0 ? Number(raw.interval) : 60,
+    clients: Array.isArray(raw?.clients)
+      ? raw.clients.map((c) => String(c)).filter(Boolean)
+      : [],
+    ...(typeof raw?.weight === "number" ? { weight: raw.weight } : {}),
+    ...(typeof raw?.default_on === "boolean" ? { default_on: raw.default_on } : {}),
+  };
+}
+
+function normalizeAdminClient(raw: Record<string, unknown>): AdminClientInfo | null {
+  const uuid = typeof raw?.uuid === "string" ? raw.uuid : "";
+  if (!uuid) return null;
+  return {
+    uuid,
+    name: typeof raw?.name === "string" ? raw.name : uuid,
+    ipv4: typeof raw?.ipv4 === "string" && raw.ipv4.trim() ? raw.ipv4.trim() : undefined,
+    ipv6: typeof raw?.ipv6 === "string" && raw.ipv6.trim() ? raw.ipv6.trim() : undefined,
+    region: typeof raw?.region === "string" ? raw.region : undefined,
+  };
+}
+
+/**
+ * Fetches all Komari backend Ping tasks (including real `target`, `type`, `interval`, `clients`).
+ * Uses official admin JSON-RPC first, with automatic REST fallback for compatibility across 1.3.x builds.
+ */
+export async function fetchAdminPingTasks(): Promise<AdminPingTask[]> {
+  if (isMockMode()) return getMockAdminPingTasks();
+
+  try {
+    const rpcData = await callRpc<unknown>("admin:getAllPingTasks");
+    const list = Array.isArray(rpcData)
+      ? rpcData
+      : Array.isArray((rpcData as { tasks?: unknown[] })?.tasks)
+        ? (rpcData as { tasks: unknown[] }).tasks
+        : [];
+    return list
+      .map((item) => normalizeAdminTask(item as Partial<AdminPingTask>))
+      .filter((t): t is AdminPingTask => t !== null);
+  } catch {
+    const res = await fetch("/api/admin/ping", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      throw new Error(`读取 Ping 任务失败 (HTTP ${res.status})`);
+    }
+    const unwrapped = unwrapAdminData<unknown>(await res.json());
+    const list = Array.isArray(unwrapped)
+      ? unwrapped
+      : Array.isArray((unwrapped as { tasks?: unknown[] })?.tasks)
+        ? (unwrapped as { tasks: unknown[] }).tasks
+        : [];
+    return list
+      .map((item) => normalizeAdminTask(item as Partial<AdminPingTask>))
+      .filter((t): t is AdminPingTask => t !== null);
+  }
+}
+
+/**
+ * Fetches admin client metadata including real IPv4/IPv6 for peer-node ping creation.
+ * Never persisted into public theme_settings.
+ */
+export async function fetchAdminClients(): Promise<AdminClientInfo[]> {
+  if (isMockMode()) return getMockAdminClients();
+
+  try {
+    const res = await fetch("/api/admin/client/list", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const unwrapped = unwrapAdminData<unknown>(await res.json());
+      const list = Array.isArray(unwrapped)
+        ? unwrapped
+        : unwrapped && typeof unwrapped === "object"
+          ? Object.values(unwrapped as Record<string, unknown>)
+          : [];
+      return list
+        .map((item) =>
+          item && typeof item === "object"
+            ? normalizeAdminClient(item as Record<string, unknown>)
+            : null
+        )
+        .filter((c): c is AdminClientInfo => c !== null);
+    }
+  } catch {
+    /* fallback to RPC */
+  }
+
+  try {
+    const rpcData = await callRpc<unknown>("admin:listClients");
+    const list = Array.isArray(rpcData)
+      ? rpcData
+      : rpcData && typeof rpcData === "object"
+        ? Object.values(rpcData as Record<string, unknown>)
+        : [];
+    return list
+      .map((item) =>
+        item && typeof item === "object"
+          ? normalizeAdminClient(item as Record<string, unknown>)
+          : null
+      )
+      .filter((c): c is AdminClientInfo => c !== null);
+  } catch {
+    return [];
+  }
+}
+
+/** Creates a real Komari backend Ping monitoring task. */
+export async function addAdminPingTask(payload: {
+  name: string;
+  target: string;
+  type: AdminPingProtocol;
+  interval: number;
+  clients: string[];
+}): Promise<{ task_id: number }> {
+  if (isMockMode()) return addMockAdminPingTask(payload);
+
+  try {
+    const rpcRes = await callRpc<{ task_id?: number; id?: number }>("admin:addPingTask", payload);
+    const id = Number(rpcRes?.task_id ?? rpcRes?.id ?? 0);
+    if (Number.isFinite(id) && id > 0) return { task_id: id };
+  } catch {
+    /* fallback to REST */
+  }
+
+  const res = await fetch("/api/admin/ping/add", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(`创建 Ping 任务失败 (HTTP ${res.status})`);
+  }
+  const unwrapped = unwrapAdminData<{ task_id?: number; id?: number } | number>(await res.json());
+  const id =
+    typeof unwrapped === "number"
+      ? unwrapped
+      : Number(unwrapped?.task_id ?? unwrapped?.id ?? 0);
+  return { task_id: Number.isFinite(id) ? id : 0 };
+}
+
+/** Updates an existing Komari backend Ping task (e.g. binding/unbinding a node in `clients[]`). */
+export async function editAdminPingTask(task: AdminPingTask): Promise<void> {
+  if (isMockMode()) {
+    editMockAdminPingTask(task);
+    return;
+  }
+
+  try {
+    await callRpc("admin:editPingTask", { tasks: [task] });
+    return;
+  } catch {
+    /* fallback to REST */
+  }
+
+  const res = await fetch("/api/admin/ping/edit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify({ tasks: [task] }),
+  });
+  if (!res.ok) {
+    throw new Error(`更新 Ping 任务失败 (HTTP ${res.status})`);
+  }
+  const ct = res.headers.get("content-type") || "";
+  if (ct.includes("application/json")) {
+    unwrapAdminData(await res.json());
   }
 }

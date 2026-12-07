@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronUp,
   Coins,
-  SlidersHorizontal,
 } from "lucide-react";
 import { useApp } from "@/contexts/AppContext";
 import {
@@ -435,15 +434,9 @@ function useNodeViewMetrics(node: DisplayNode) {
   };
 }
 
-/** 1. Standard Card (3-column generous layout) */
-export function NodeCard({
-  node,
-  onOpenPingConfig,
-}: {
-  node: DisplayNode;
-  onOpenPingConfig: (nodeUuid: string) => void;
-}) {
-  const { pingBundles, isAdmin, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+/** 1. Standard Card (4-column near-square layout) */
+export function NodeCard({ node }: { node: DisplayNode }) {
+  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
   const bundle = pingBundles[node.uuid];
   const slots = bundle?.slots ?? [];
   const isFocused = focusedNodeUuid === node.uuid;
@@ -485,21 +478,6 @@ export function NodeCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {isAdmin ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenPingConfig(node.uuid);
-                }}
-                className="flex size-6 items-center justify-center rounded-lg text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
-                title="配置该机 Ping 检测（最多 3 条）"
-                aria-label={`配置 ${node.name} 的 Ping 检测`}
-              >
-                <SlidersHorizontal className="size-3.5" />
-              </button>
-            ) : null}
-
             <OsIcon os={node.os} className="size-[16px]" />
             <FlagBadge region={node.region} />
           </div>
@@ -646,14 +624,8 @@ export function NodeCard({
 }
 
 /** 2. Compact Square Card (5-column layout, mirrors all 5 sections of Standard Card in scaled-down form) */
-export function CompactNodeCard({
-  node,
-  onOpenPingConfig,
-}: {
-  node: DisplayNode;
-  onOpenPingConfig: (nodeUuid: string) => void;
-}) {
-  const { pingBundles, isAdmin, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+export function CompactNodeCard({ node }: { node: DisplayNode }) {
+  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
   const bundle = pingBundles[node.uuid];
   const slots = bundle?.slots ?? [];
   const isFocused = focusedNodeUuid === node.uuid;
@@ -696,20 +668,6 @@ export function CompactNodeCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {isAdmin ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenPingConfig(node.uuid);
-                }}
-                className="flex size-5 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
-                title="配置 Ping"
-                aria-label={`配置 ${node.name} 的 Ping 检测`}
-              >
-                <SlidersHorizontal className="size-3" />
-              </button>
-            ) : null}
             <OsIcon os={node.os} className="size-3.5" />
             <FlagBadge region={node.region} className="h-3 w-4.5" />
           </div>
@@ -937,32 +895,22 @@ export function CompactNodeCard({
 }
 
 /** 3. List View (high-density scannable table inside a unified glass container) */
-export function NodeListView({
-  nodes,
-  onOpenPingConfig,
-}: {
-  nodes: DisplayNode[];
-  onOpenPingConfig: (nodeUuid: string) => void;
-}) {
+export function NodeListView({ nodes }: { nodes: DisplayNode[] }) {
   return (
     <div className="orbit-glass overflow-hidden rounded-2xl">
       {/* Desktop Table Header */}
-      <div className="hidden grid-cols-[minmax(185px,1.4fr)_minmax(170px,1.15fr)_minmax(115px,0.8fr)_minmax(110px,0.75fr)_minmax(260px,1.85fr)_minmax(80px,0.55fr)] items-center gap-4 border-b border-[var(--border)] px-5 py-2.5 text-[11px] font-medium text-fg-subtle lg:grid">
+      <div className="hidden grid-cols-[minmax(185px,1.4fr)_minmax(170px,1.15fr)_minmax(115px,0.8fr)_minmax(110px,0.75fr)_minmax(260px,1.85fr)_minmax(68px,0.45fr)] items-center gap-4 border-b border-[var(--border)] px-5 py-2.5 text-[11px] font-medium text-fg-subtle lg:grid">
         <span>节点</span>
         <span>CPU / 内存 / 硬盘</span>
         <span>实时速率</span>
         <span>流量</span>
         <span>延迟与丢包</span>
-        <span className="text-right">到期 / 操作</span>
+        <span className="text-right">到期</span>
       </div>
 
       <div className="divide-y divide-[var(--border)]">
         {nodes.map((node) => (
-          <NodeListRow
-            key={node.uuid}
-            node={node}
-            onOpenPingConfig={onOpenPingConfig}
-          />
+          <NodeListRow key={node.uuid} node={node} />
         ))}
       </div>
     </div>
@@ -990,14 +938,8 @@ function MiniInlineBar({
   );
 }
 
-function NodeListRow({
-  node,
-  onOpenPingConfig,
-}: {
-  node: DisplayNode;
-  onOpenPingConfig: (nodeUuid: string) => void;
-}) {
-  const { pingBundles, isAdmin, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+function NodeListRow({ node }: { node: DisplayNode }) {
+  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
   const bundle = pingBundles[node.uuid];
   const slots = bundle?.slots ?? [];
   const isFocused = focusedNodeUuid === node.uuid;
@@ -1019,7 +961,7 @@ function NodeListRow({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "group grid cursor-pointer grid-cols-1 items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--well)] sm:px-5 lg:grid-cols-[minmax(185px,1.4fr)_minmax(170px,1.15fr)_minmax(115px,0.8fr)_minmax(110px,0.75fr)_minmax(260px,1.85fr)_minmax(80px,0.55fr)] lg:gap-4",
+        "group grid cursor-pointer grid-cols-1 items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--well)] sm:px-5 lg:grid-cols-[minmax(185px,1.4fr)_minmax(170px,1.15fr)_minmax(115px,0.8fr)_minmax(110px,0.75fr)_minmax(260px,1.85fr)_minmax(68px,0.45fr)] lg:gap-4",
         isFocused && "bg-[var(--well)]",
         m.isOffline && "opacity-70"
       )}
@@ -1146,8 +1088,8 @@ function NodeListRow({
         )}
       </div>
 
-      {/* Col 6: Expiry + Ping Config */}
-      <div className="flex items-center justify-between gap-2 lg:justify-end">
+      {/* Col 6: Expiry */}
+      <div className="flex items-center justify-end">
         <span
           className={cn(
             "text-[11.5px] tabular-nums text-fg-muted",
@@ -1157,21 +1099,6 @@ function NodeListRow({
         >
           {m.remainingDaysText}
         </span>
-
-        {isAdmin ? (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenPingConfig(node.uuid);
-            }}
-            className="flex size-6 items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-[var(--surface-hover)] hover:text-fg"
-            title="配置该机 Ping 检测"
-            aria-label={`配置 ${node.name} 的 Ping 检测`}
-          >
-            <SlidersHorizontal className="size-3.5" />
-          </button>
-        ) : null}
       </div>
     </div>
   );

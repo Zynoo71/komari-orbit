@@ -1,4 +1,7 @@
 import type {
+  AdminClientInfo,
+  AdminPingProtocol,
+  AdminPingTask,
   HistoryRecord,
   LiveStatusMap,
   MetricDefinition,
@@ -374,4 +377,98 @@ export function createMockLoadHistory(uuid: string, hours = 24): HistoryRecord[]
     });
   }
   return out;
+}
+
+const MOCK_CLIENT_IPS: Record<string, { ipv4: string; ipv6?: string }> = {
+  "mock-hk-01": { ipv4: "45.134.212.18", ipv6: "2400:8902::f03c:93ff:fe11:2201" },
+  "mock-jp-01": { ipv4: "103.152.220.44", ipv6: "2400:8902::f03c:93ff:fe11:2202" },
+  "mock-sg-01": { ipv4: "172.104.188.91", ipv6: "2400:8902::f03c:93ff:fe11:2203" },
+  "mock-us-lax": { ipv4: "154.17.24.83", ipv6: "2605:6400:20::18a4" },
+  "mock-de-fra": { ipv4: "185.220.101.62", ipv6: "2a01:4f8:c010::42" },
+  "mock-uk-lon": { ipv4: "194.36.144.27" },
+  "mock-us-nyc": { ipv4: "104.244.72.115" },
+};
+
+let mockNextTaskId = 900;
+const mockAdminTasks: AdminPingTask[] = Object.entries(MOCK_TASKS_BY_NODE).flatMap(
+  ([uuid, defs]) =>
+    defs.map((d) => ({
+      id: d.id,
+      name: d.name,
+      target:
+        d.name.includes("Cloudflare")
+          ? "1.1.1.1"
+          : d.name.includes("HK-TKO-CN2")
+            ? MOCK_CLIENT_IPS["mock-hk-01"].ipv4
+            : d.name.includes("JP-Tokyo-IIJ")
+              ? MOCK_CLIENT_IPS["mock-jp-01"].ipv4
+              : `probe-${d.id}.example.net`,
+      type: "icmp",
+      interval: 60,
+      clients: [uuid],
+    }))
+);
+
+export function getMockAdminClients(): AdminClientInfo[] {
+  return MOCK_NODES.map((n) => ({
+    uuid: n.uuid,
+    name: n.name,
+    region: n.region,
+    ipv4: MOCK_CLIENT_IPS[n.uuid]?.ipv4,
+    ipv6: MOCK_CLIENT_IPS[n.uuid]?.ipv6,
+  }));
+}
+
+export function getMockAdminPingTasks(): AdminPingTask[] {
+  return mockAdminTasks.map((t) => ({ ...t, clients: [...t.clients] }));
+}
+
+export function addMockAdminPingTask(payload: {
+  name: string;
+  target: string;
+  type: AdminPingProtocol;
+  interval: number;
+  clients: string[];
+}): { task_id: number } {
+  const id = ++mockNextTaskId;
+  const created: AdminPingTask = {
+    id,
+    name: payload.name,
+    target: payload.target,
+    type: payload.type,
+    interval: payload.interval,
+    clients: [...payload.clients],
+  };
+  mockAdminTasks.push(created);
+
+  for (const uuid of payload.clients) {
+    const list = MOCK_TASKS_BY_NODE[uuid] ?? (MOCK_TASKS_BY_NODE[uuid] = []);
+    list.push({
+      id,
+      name: payload.name,
+      baseMs: 28 + (id % 95),
+      jitter: 4,
+      lossRate: 0.004,
+    });
+  }
+  return { task_id: id };
+}
+
+export function editMockAdminPingTask(updated: AdminPingTask): void {
+  const idx = mockAdminTasks.findIndex((t) => t.id === updated.id);
+  if (idx >= 0) {
+    mockAdminTasks[idx] = { ...updated, clients: [...updated.clients] };
+  }
+  for (const uuid of updated.clients) {
+    const list = MOCK_TASKS_BY_NODE[uuid] ?? (MOCK_TASKS_BY_NODE[uuid] = []);
+    if (!list.some((d) => d.id === updated.id)) {
+      list.push({
+        id: updated.id,
+        name: updated.name,
+        baseMs: 36 + (updated.id % 80),
+        jitter: 5,
+        lossRate: 0.005,
+      });
+    }
+  }
 }

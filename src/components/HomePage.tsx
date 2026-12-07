@@ -21,11 +21,7 @@ function readStoredLayout(fallback: CardLayout): CardLayout {
   return fallback;
 }
 
-export function HomePage({
-  onOpenPingConfig,
-}: {
-  onOpenPingConfig: (nodeUuid?: string) => void;
-}) {
+export function HomePage() {
   const { nodes, pingBundles, settings, error, loading, refresh } = useApp();
 
   const [selectedGroup, setSelectedGroup] = useState("ALL");
@@ -158,10 +154,7 @@ export function HomePage({
       {filteredNodes.length > 0 ? (
         cardLayout === "list" ? (
           <div key="layout-list" className="orbit-view-enter">
-            <NodeListView
-              nodes={filteredNodes}
-              onOpenPingConfig={(uuid) => onOpenPingConfig(uuid)}
-            />
+            <NodeListView nodes={filteredNodes} />
           </div>
         ) : cardLayout === "compact" ? (
           <div
@@ -169,11 +162,7 @@ export function HomePage({
             className="orbit-view-enter grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
           >
             {filteredNodes.map((node) => (
-              <CompactNodeCard
-                key={node.uuid}
-                node={node}
-                onOpenPingConfig={(uuid) => onOpenPingConfig(uuid)}
-              />
+              <CompactNodeCard key={node.uuid} node={node} />
             ))}
           </div>
         ) : (
@@ -182,11 +171,7 @@ export function HomePage({
             className="orbit-view-enter grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
           >
             {filteredNodes.map((node) => (
-              <NodeCard
-                key={node.uuid}
-                node={node}
-                onOpenPingConfig={(uuid) => onOpenPingConfig(uuid)}
-              />
+              <NodeCard key={node.uuid} node={node} />
             ))}
           </div>
         )

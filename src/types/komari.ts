@@ -172,6 +172,27 @@ export interface PingTask {
   name: string;
 }
 
+export type AdminPingProtocol = "icmp" | "tcp" | "http";
+
+export interface AdminPingTask {
+  id: number;
+  name: string;
+  target: string;
+  type: AdminPingProtocol | string;
+  interval: number;
+  clients: string[];
+  weight?: number;
+  default_on?: boolean;
+}
+
+export interface AdminClientInfo {
+  uuid: string;
+  name: string;
+  ipv4?: string;
+  ipv6?: string;
+  region?: string;
+}
+
 export interface PingHistoryResponse {
   records: PingRecord[];
   tasks: PingTask[];

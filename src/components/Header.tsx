@@ -1,20 +1,8 @@
-import { Moon, Orbit, SlidersHorizontal, Sun, UserCircle } from "lucide-react";
+import { Moon, Orbit, Sun, UserCircle } from "lucide-react";
 import { useApp } from "@/contexts/AppContext";
 
-export function Header({
-  onOpenPingConfig,
-}: {
-  onOpenPingConfig: (nodeUuid?: string) => void;
-}) {
-  const {
-    sitename,
-    mockActive,
-    isAdmin,
-    hasLocalPingOverride,
-    resolvedTheme,
-    setAppearance,
-    goHome,
-  } = useApp();
+export function Header() {
+  const { sitename, mockActive, resolvedTheme, setAppearance, goHome } = useApp();
 
   const isDark = resolvedTheme === "dark";
 
@@ -38,21 +26,6 @@ export function Header({
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
-          {isAdmin ? (
-            <button
-              type="button"
-              onClick={() => onOpenPingConfig()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-[var(--well)] hover:text-fg"
-              title="自定义延迟与丢包检测配置"
-            >
-              <SlidersHorizontal className="size-3.5" />
-              <span className="hidden sm:inline">Ping 配置</span>
-              {hasLocalPingOverride ? (
-                <span className="size-1.5 rounded-full bg-warn" title="有未保存改动" />
-              ) : null}
-            </button>
-          ) : null}
-
           <button
             type="button"
             onClick={() => setAppearance(isDark ? "light" : "dark")}

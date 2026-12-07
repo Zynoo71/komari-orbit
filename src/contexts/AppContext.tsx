@@ -77,6 +77,8 @@ interface AppContextValue {
   resetLocalPingConfig: () => void;
   savePingConfigToServer: () => Promise<void>;
   pingBundles: Record<string, NodePingBundle>;
+  pingRefreshNonce: number;
+  refreshPingForNode: (nodeUuid?: string) => Promise<void>;
   appearance: Appearance;
   resolvedTheme: "light" | "dark";
   setAppearance: (a: Appearance) => void;
@@ -149,6 +151,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const rawPingRef = useRef(rawPingMap);
   rawPingRef.current = rawPingMap;
   const [pingLoadingSet, setPingLoadingSet] = useState<Set<string>>(() => new Set());
+  const [pingRefreshNonce, setPingRefreshNonce] = useState(0);
   const inFlightPingRef = useRef<Set<string>>(new Set());
   const refreshSeqRef = useRef(0);
 
@@ -418,6 +421,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [rawNodes, pingConfig.windowHours, pingRetentionHours]);
 
+  const refreshPingForNode = useCallback(
+    async (nodeUuid?: string) => {
+      const hours = Math.min(pingConfig.windowHours, Math.max(1, pingRetentionHours));
+      const targets = nodeUuid ? [nodeUuid] : rawNodes.map((n) => n.uuid);
+      await Promise.all(
+        targets.map(async (uuid) => {
+          try {
+            const [history, statsRes] = await Promise.all([
+              fetchPingHistory(uuid, hours),
+              fetchPingMetricStats(uuid, hours, 6000).catch(() => ({ stats: [] })),
+            ]);
+            setRawPingMap((prev) => ({
+              ...prev,
+              [uuid]: {
+                history,
+                metricStats: statsRes.stats,
+                hours,
+                at: Date.now(),
+              },
+            }));
+          } catch {
+            /* ignore transient fetch error */
+          }
+        })
+      );
+      setPingRefreshNonce((n) => n + 1);
+    },
+    [pingConfig.windowHours, pingRetentionHours, rawNodes]
+  );
+
   // Recompute resolved ping slots (max 3 per node) immediately when config changes
   const pingBundles = useMemo(() => {
     const out: Record<string, NodePingBundle> = {};
@@ -475,6 +508,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     resetLocalPingConfig,
     savePingConfigToServer,
     pingBundles,
+    pingRefreshNonce,
+    refreshPingForNode,
     appearance,
     resolvedTheme,
     setAppearance,
