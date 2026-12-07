@@ -23,10 +23,21 @@ import {
   safeDiv,
 } from "@/lib/format";
 import { SLOT_PALETTE } from "@/lib/ping-config";
-import { getRegionEmoji, getRegionLabel } from "@/lib/region";
+import { getRegionLabel } from "@/lib/region";
 import type { HistoryRecord, PingHistoryResponse } from "@/types/komari";
+import { FlagBadge } from "./FlagBadge";
+import { OsIcon } from "./OsIcon";
 
 const HOURS_OPTIONS = [1, 6, 12, 24] as const;
+
+function formatChartAxisTime(iso: string, spanHours: number): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "--:--";
+  if (spanHours >= 24) {
+    return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${formatShortTime(iso)}`;
+  }
+  return formatShortTime(iso);
+}
 
 export function InstancePage({
   uuid,
@@ -45,8 +56,18 @@ export function InstancePage({
   const [chartLoading, setChartLoading] = useState(true);
 
   const isDark = resolvedTheme === "dark";
-  const gridStroke = isDark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.08)";
-  const tickColor = isDark ? "#8c9db5" : "#5b697c";
+  const gridStroke = isDark ? "rgba(255,255,255,0.07)" : "rgba(15,23,42,0.07)";
+  const tickColor = isDark ? "#8b95a5" : "#5d6775";
+  const tooltipStyle = {
+    backgroundColor: isDark ? "rgba(13,16,22,0.95)" : "rgba(255,255,255,0.96)",
+    borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.12)",
+    borderRadius: 12,
+    fontSize: 12,
+  };
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [uuid]);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,27 +88,39 @@ export function InstancePage({
 
   const loadSeries = useMemo(() => {
     if (!node) return [];
-    return loadRecords.map((r) => ({
-      time: formatShortTime(r.time),
-      cpu: Number(r.cpu.toFixed(1)),
-      ram: Number(safeDiv(r.ram, node.mem_total).toFixed(1)),
-      netInMb: Number((r.net_in / (1024 * 1024)).toFixed(2)),
-      netOutMb: Number((r.net_out / (1024 * 1024)).toFixed(2)),
-    }));
-  }, [loadRecords, node]);
+    return [...loadRecords]
+      .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime())
+      .map((r) => ({
+        time: formatChartAxisTime(r.time, hours),
+        cpu: Number(r.cpu.toFixed(1)),
+        ram: Number(safeDiv(r.ram, node.mem_total).toFixed(1)),
+        netInMb: Number((r.net_in / (1024 * 1024)).toFixed(2)),
+        netOutMb: Number((r.net_out / (1024 * 1024)).toFixed(2)),
+      }));
+  }, [loadRecords, node, hours]);
 
+  // Bucket by epoch minute (prevents 24h cross-midnight HH:mm collisions)
   const pingSeries = useMemo(() => {
     if (!pingHistory || !pingHistory.records.length) return [];
-    // Group samples into minute buckets for clean multi-line rendering
-    const byBucket = new Map<string, Record<string, number | string | null>>();
+    const byMinute = new Map<
+      number,
+      { ts: number; time: string; [key: string]: number | string | null }
+    >();
+
     for (const r of pingHistory.records) {
-      const label = formatShortTime(r.time);
-      const row = byBucket.get(label) ?? { time: label };
+      const ts = new Date(r.time).getTime();
+      if (!Number.isFinite(ts)) continue;
+      const minuteBucket = Math.floor(ts / 60_000) * 60_000;
+      const row = byMinute.get(minuteBucket) ?? {
+        ts: minuteBucket,
+        time: formatChartAxisTime(new Date(minuteBucket).toISOString(), hours),
+      };
       row[`t_${r.task_id}`] = r.value >= 0 ? Number(r.value.toFixed(1)) : null;
-      byBucket.set(label, row);
+      byMinute.set(minuteBucket, row);
     }
-    return [...byBucket.values()];
-  }, [pingHistory]);
+
+    return [...byMinute.values()].sort((a, b) => a.ts - b.ts);
+  }, [pingHistory, hours]);
 
   if (!node) {
     return (
@@ -115,19 +148,20 @@ export function InstancePage({
             返回
           </button>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xl">{getRegionEmoji(node.region)}</span>
+          <div className="flex items-center gap-2.5">
+            <FlagBadge region={node.region} className="h-4 w-6" />
+            <OsIcon os={node.os} className="size-4.5" />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-lg font-semibold tracking-tight">{node.name}</h1>
                 <span
                   className={cn(
-                    "orbit-chip",
+                    "orbit-pill",
                     node.presence === "online"
-                      ? "border-ok/30 text-ok"
+                      ? "text-ok"
                       : node.presence === "syncing"
-                        ? "border-info/30 text-info"
-                        : "border-bad/30 text-bad"
+                        ? "text-info"
+                        : "text-bad"
                   )}
                 >
                   {node.presence === "online"
@@ -146,16 +180,16 @@ export function InstancePage({
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs">
+          <div className="flex items-center rounded-lg bg-[var(--well)] p-0.5 text-xs">
             {HOURS_OPTIONS.map((h) => (
               <button
                 key={h}
                 type="button"
                 onClick={() => setHours(h)}
                 className={cn(
-                  "rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
                   hours === h
-                    ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                    ? "bg-[var(--surface-strong)] text-fg shadow-xs"
                     : "text-fg-muted hover:text-fg"
                 )}
               >
@@ -175,11 +209,23 @@ export function InstancePage({
         </div>
       </div>
 
-      {/* Hardware & Runtime Specs */}
+      {/* Hardware & Runtime Specs (borderless recessed wells) */}
       <section className="orbit-glass grid grid-cols-2 gap-3 rounded-2xl p-4 sm:grid-cols-4">
-        <SpecBox label="处理器" value={node.cpu_name || `${node.cpu_cores} 核`} sub={`${node.cpu_cores} vCPU · 负载 ${node.load.toFixed(2)}`} />
-        <SpecBox label="内存 / 硬盘" value={`${formatBytes(node.mem_total)} / ${formatBytes(node.disk_total)}`} sub={`当前已用 ${safeDiv(node.ram, node.mem_total).toFixed(0)}% / ${safeDiv(node.disk, node.disk_total).toFixed(0)}%`} />
-        <SpecBox label="实时速率" value={`↑ ${formatBytesPerSecond(node.net_out)}`} sub={`↓ ${formatBytesPerSecond(node.net_in)} · TCP ${node.connections}`} />
+        <SpecBox
+          label="处理器"
+          value={node.cpu_name || `${node.cpu_cores} 核`}
+          sub={`${node.cpu_cores} vCPU · 负载 ${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
+        />
+        <SpecBox
+          label="内存 / 硬盘"
+          value={`${formatBytes(node.mem_total)} / ${formatBytes(node.disk_total)}`}
+          sub={`当前已用 ${safeDiv(node.ram, node.mem_total).toFixed(1)}% / ${safeDiv(node.disk, node.disk_total).toFixed(1)}%`}
+        />
+        <SpecBox
+          label="实时速率"
+          value={`↑ ${formatBytesPerSecond(node.net_out)}`}
+          sub={`↓ ${formatBytesPerSecond(node.net_in)} · TCP ${node.connections}`}
+        />
         <SpecBox
           label="运行时长 / 账单"
           value={formatUptime(node.uptime)}
@@ -191,21 +237,31 @@ export function InstancePage({
         />
       </section>
 
-      {/* Active 3 Ping Slots Summary */}
+      {/* Active Ping Slots Summary (calm, dot-free cards) */}
       {bundle && bundle.slots.length > 0 ? (
         <section className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {bundle.slots.map((slot) => (
             <div key={slot.taskId} className="orbit-glass rounded-2xl p-4">
-              <div className="flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 font-medium">
-                  <i
-                    className="size-2.5 rounded-full"
-                    style={{ backgroundColor: slot.color }}
-                  />
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate font-medium text-fg">
+                  {slot.targetKind === "node" ? (
+                    <span className="mr-1 text-info">↗</span>
+                  ) : null}
                   {slot.label}
-                  <span className="text-fg-subtle">→ {slot.targetLabel}</span>
+                  <span className="ml-1.5 font-normal text-fg-subtle">
+                    → {slot.targetLabel}
+                  </span>
                 </span>
-                <span className="text-fg-muted tabular-nums">
+                <span
+                  className={cn(
+                    "shrink-0 tabular-nums",
+                    slot.lossPercent >= 5
+                      ? "text-bad"
+                      : slot.lossPercent > 1
+                        ? "text-warn"
+                        : "text-fg-muted"
+                  )}
+                >
                   丢包 {slot.lossPercent.toFixed(1)}%
                 </span>
               </div>
@@ -239,16 +295,9 @@ export function InstancePage({
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={pingSeries} margin={{ top: 6, right: 12, left: -12, bottom: 0 }}>
                 <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={28} />
+                <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={34} />
                 <YAxis tick={{ fill: tickColor, fontSize: 11 }} unit="ms" />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: isDark ? "rgba(13,19,30,0.94)" : "rgba(255,255,255,0.95)",
-                    borderColor: isDark ? "rgba(148,179,214,0.2)" : "rgba(15,23,42,0.12)",
-                    borderRadius: 12,
-                    fontSize: 12,
-                  }}
-                />
+                <Tooltip contentStyle={tooltipStyle} />
                 {tasks.map((task, idx) => (
                   <Line
                     key={task.id}
@@ -256,7 +305,7 @@ export function InstancePage({
                     dataKey={`t_${task.id}`}
                     name={task.name}
                     stroke={SLOT_PALETTE[idx % SLOT_PALETTE.length]}
-                    strokeWidth={1.8}
+                    strokeWidth={1.7}
                     dot={false}
                     connectNulls
                   />
@@ -271,49 +320,80 @@ export function InstancePage({
         </div>
       </section>
 
-      {/* CPU & Memory History Chart */}
-      <section className="orbit-glass rounded-2xl p-4 sm:p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold">CPU 与内存占用（最近 {hours} 小时）</h2>
-          <span className="text-xs text-fg-muted">单位：%</span>
-        </div>
+      {/* CPU/Memory + Network Throughput side-by-side on desktop */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <section className="orbit-glass rounded-2xl p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold">CPU 与内存占用（最近 {hours} 小时）</h2>
+            <span className="text-xs text-fg-muted">单位：%</span>
+          </div>
 
-        <div className="h-56 w-full">
-          {loadSeries.length > 0 ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={loadSeries} margin={{ top: 6, right: 12, left: -12, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="orbitCpuGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#38bdf8" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="orbitRamGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#34d399" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#34d399" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={28} />
-                <YAxis domain={[0, 100]} tick={{ fill: tickColor, fontSize: 11 }} unit="%" />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: isDark ? "rgba(13,19,30,0.94)" : "rgba(255,255,255,0.95)",
-                    borderColor: isDark ? "rgba(148,179,214,0.2)" : "rgba(15,23,42,0.12)",
-                    borderRadius: 12,
-                    fontSize: 12,
-                  }}
-                />
-                <Area type="monotone" dataKey="cpu" name="CPU %" stroke="#38bdf8" fill="url(#orbitCpuGrad)" strokeWidth={1.8} />
-                <Area type="monotone" dataKey="ram" name="内存 %" stroke="#34d399" fill="url(#orbitRamGrad)" strokeWidth={1.8} />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="flex h-full items-center justify-center text-xs text-fg-muted">
-              暂无历史负载记录
-            </div>
-          )}
-        </div>
-      </section>
+          <div className="h-56 w-full">
+            {loadSeries.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={loadSeries} margin={{ top: 6, right: 12, left: -14, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="orbitCpuGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#2dd49f" stopOpacity={0.32} />
+                      <stop offset="95%" stopColor="#2dd49f" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="orbitRamGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#60a5fa" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#60a5fa" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={34} />
+                  <YAxis domain={[0, 100]} tick={{ fill: tickColor, fontSize: 11 }} unit="%" />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Area type="monotone" dataKey="cpu" name="CPU %" stroke="#2dd49f" fill="url(#orbitCpuGrad)" strokeWidth={1.7} />
+                  <Area type="monotone" dataKey="ram" name="内存 %" stroke="#60a5fa" fill="url(#orbitRamGrad)" strokeWidth={1.7} />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex h-full items-center justify-center text-xs text-fg-muted">
+                暂无历史负载记录
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="orbit-glass rounded-2xl p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold">网络速率趋势（最近 {hours} 小时）</h2>
+            <span className="text-xs text-fg-muted">单位：MB/s</span>
+          </div>
+
+          <div className="h-56 w-full">
+            {loadSeries.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={loadSeries} margin={{ top: 6, right: 12, left: -14, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="orbitOutGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#2dd49f" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#2dd49f" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="orbitInGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#60a5fa" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#60a5fa" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={34} />
+                  <YAxis tick={{ fill: tickColor, fontSize: 11 }} unit="M" />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Area type="monotone" dataKey="netOutMb" name="上传 MB/s" stroke="#2dd49f" fill="url(#orbitOutGrad)" strokeWidth={1.7} />
+                  <Area type="monotone" dataKey="netInMb" name="下载 MB/s" stroke="#60a5fa" fill="url(#orbitInGrad)" strokeWidth={1.7} />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex h-full items-center justify-center text-xs text-fg-muted">
+                暂无历史网络记录
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
@@ -328,7 +408,7 @@ function SpecBox({
   sub: string;
 }) {
   return (
-    <div className="orbit-subpanel min-w-0 rounded-xl px-3 py-2.5">
+    <div className="orbit-well min-w-0 rounded-xl px-3.5 py-2.5">
       <div className="text-[11px] text-fg-muted">{label}</div>
       <div className="mt-1 truncate text-sm font-semibold tabular-nums" title={value}>
         {value}

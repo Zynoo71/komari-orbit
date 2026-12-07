@@ -159,8 +159,8 @@
         "type": "string",
         "default": "",
         "help": {
-          "zh-CN": "可在页面右上角「Ping 配置」抽屉可视化调整每台机器的最多 3 条检测项、简称、颜色、目标城市与告警阈值，然后一键复制 JSON 粘贴到此处对所有访客生效。",
-          "en": "Configure rules & per-node slots visually in the UI drawer and paste the exported JSON here."
+          "zh-CN": "可选高级配置（JSON），用于为全部访客预设全局规则或单机 Ping 槽位。",
+          "en": "Optional advanced JSON to preset global rules or per-node ping slots for all visitors."
         }
       },
       {

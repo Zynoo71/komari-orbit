@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Check,
-  Copy,
   Plus,
   RotateCcw,
   Trash2,
@@ -43,13 +41,12 @@ export function PingConfigDrawer({
     resetLocalPingConfig,
   } = useApp();
 
-  const [tab, setTab] = useState<"node" | "global" | "export">(
+  const [tab, setTab] = useState<"node" | "global">(
     initialNodeUuid ? "node" : "global"
   );
   const [selectedUuid, setSelectedUuid] = useState<string>(
     initialNodeUuid || nodes[0]?.uuid || ""
   );
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -60,6 +57,15 @@ export function PingConfigDrawer({
       setSelectedUuid(nodes[0].uuid);
     }
   }, [open, initialNodeUuid, nodes, selectedUuid]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -213,18 +219,6 @@ export function PingConfigDrawer({
     });
   };
 
-  const exportedJson = JSON.stringify(pingConfig);
-
-  const handleCopyJson = async () => {
-    try {
-      await navigator.clipboard.writeText(exportedJson);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      /* ignore */
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
       <div
@@ -238,7 +232,7 @@ export function PingConfigDrawer({
           <div>
             <h2 className="text-base font-semibold">Ping 检测与飞线配置</h2>
             <p className="text-xs text-fg-muted">
-              单机最多 3 条检测项 · 调整即刻生效，可一键导出粘贴到 Komari 后台
+              单机最多 3 条检测项 · 修改自动保存并实时生效
             </p>
           </div>
           <button
@@ -258,7 +252,6 @@ export function PingConfigDrawer({
               [
                 ["node", "单机定制 (≤3条)"],
                 ["global", "全局策略与规则"],
-                ["export", "导出至后台"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -707,43 +700,6 @@ export function PingConfigDrawer({
                 </div>
               </div>
             </>
-          ) : null}
-
-          {tab === "export" ? (
-            <div className="space-y-3">
-              <div className="orbit-subpanel rounded-xl p-3.5 text-xs leading-relaxed text-fg-muted">
-                你在抽屉里的修改已实时保存在当前浏览器（<code className="text-fg">localStorage</code>）。
-                若要让<strong className="text-fg">所有访客</strong>都看到这套 Ping 检测与地球飞线配置，请复制下方 JSON，打开 Komari 后台 →
-                <strong className="text-fg"> 主题设置 → 自定义 Ping 规则与单机配置（JSON）</strong>
-                粘贴并保存即可。
-              </div>
-
-              <div className="relative">
-                <textarea
-                  readOnly
-                  rows={12}
-                  value={JSON.stringify(pingConfig, null, 2)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-[11px] leading-relaxed text-fg focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleCopyJson()}
-                  className="orbit-btn orbit-btn-primary absolute right-3 top-3 px-3 py-1.5 text-xs"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="size-3.5" />
-                      已复制
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="size-3.5" />
-                      复制压缩 JSON
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
           ) : null}
 
           <datalist id="orbit-geo-presets">

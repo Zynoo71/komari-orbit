@@ -304,6 +304,16 @@ html[data-blur="off"] .orbit-glass {
   color: var(--bad);
 }
 
+select option {
+  background-color: #ffffff;
+  color: #11161d;
+}
+
+.dark select option {
+  background-color: #11161f;
+  color: #f3f5f8;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

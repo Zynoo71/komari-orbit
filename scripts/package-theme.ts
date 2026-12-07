@@ -41,6 +41,6 @@ archive.file(themeJsonPath, { name: "komari-theme.json" });
 if (fs.existsSync(previewPath)) {
   archive.file(previewPath, { name: "preview.png" });
 }
-archive.directory(distDir, "dist");
+archive.glob("**/*", { cwd: distDir, ignore: ["preview.png"] }, { prefix: "dist" });
 await archive.finalize();
 await done;

@@ -139,6 +139,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const [localPingConfig, setLocalPingConfig] = useState<OrbitPingConfig | null>(null);
   const [rawPingMap, setRawPingMap] = useState<Record<string, RawPingCacheItem>>({});
+  const rawPingRef = useRef(rawPingMap);
+  rawPingRef.current = rawPingMap;
   const [pingLoadingSet, setPingLoadingSet] = useState<Set<string>>(() => new Set());
   const inFlightPingRef = useRef<Set<string>>(new Set());
   const refreshSeqRef = useRef(0);
@@ -317,7 +319,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const hours = Math.min(pingConfig.windowHours, Math.max(1, pingRetentionHours));
 
     const fetchNodePing = async (uuid: string, force = false) => {
-      const existing = rawPingMap[uuid];
+      const existing = rawPingRef.current[uuid];
       if (!force && existing && existing.hours === hours && Date.now() - existing.at < 55_000) {
         return;
       }

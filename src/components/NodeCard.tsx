@@ -187,31 +187,13 @@ function CompactMetric({
 function PingBarStrip({
   slot,
   kind,
-  size = "compact",
 }: {
   slot: ResolvedPingSlot;
   kind: "latency" | "loss";
-  size?: "tall" | "compact" | "micro" | "hairline";
 }) {
-  // Downsample smoothly for smaller card layouts to stay crisp and visually calm
-  const bars =
-    size === "tall"
-      ? slot.bars
-      : size === "compact"
-        ? slot.bars.filter((_, idx) => idx % 3 !== 1) // 12 bars
-        : slot.bars.filter((_, idx) => idx % 2 === 0).slice(-8); // 8 bars
-
   return (
-    <div
-      className={cn(
-        "ping-strip grid",
-        size === "tall" && "grid-cols-18 gap-[2.5px]",
-        size === "compact" && "grid-cols-12 gap-[2px]",
-        size === "micro" && "grid-cols-8 gap-[1.5px]",
-        size === "hairline" && "grid-cols-8 gap-[1.5px]"
-      )}
-    >
-      {bars.map((bar) => {
+    <div className="ping-strip grid grid-cols-18 gap-[2.5px]">
+      {slot.bars.map((bar) => {
         let level = bar.level;
         if (kind === "loss" && bar.loss !== null) {
           level =
@@ -226,14 +208,7 @@ function PingBarStrip({
         return (
           <span
             key={`${kind}-${bar.key}`}
-            className={cn(
-              "ping-bar",
-              size === "tall" && "h-[16px] rounded-[2px]",
-              size === "compact" && "h-[6px] rounded-[2px]",
-              size === "micro" && "h-[4px] rounded-[1.5px]",
-              size === "hairline" && "h-[2.5px] rounded-[1px]",
-              `health-bg-${level}`
-            )}
+            className={cn("ping-bar h-[16px] rounded-[2px]", `health-bg-${level}`)}
             title={
               bar.latency !== null
                 ? `${formatShortTime(bar.time)}\n延迟 ${Math.round(bar.latency)} ms · 丢包 ${(bar.loss ?? 0).toFixed(1)}%`
@@ -268,7 +243,7 @@ function PingDualWells({
               {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"}
             </span>
           </div>
-          <PingBarStrip slot={s} kind="latency" size="tall" />
+          <PingBarStrip slot={s} kind="latency" />
         </div>
 
         <div className="orbit-well rounded-xl px-3 py-2.5">
@@ -287,7 +262,7 @@ function PingDualWells({
               {s.lossPercent.toFixed(1)}%
             </span>
           </div>
-          <PingBarStrip slot={s} kind="loss" size="tall" />
+          <PingBarStrip slot={s} kind="loss" />
         </div>
       </div>
     );
