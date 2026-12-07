@@ -21,9 +21,11 @@ import { cn } from "@/lib/cn";
 import {
   clampPercent,
   formatBytes,
+  formatBytesCompact,
   formatBytesPerSecond,
   formatOfflineTime,
   formatShortTime,
+  formatSpeedCompact,
   safeDiv,
 } from "@/lib/format";
 import {
@@ -139,11 +141,13 @@ function MetricRow({
 function CompactMetric({
   label,
   percent,
+  sub,
   title,
   highlight = false,
 }: {
   label: string;
   percent: number;
+  sub: string;
   title: string;
   highlight?: boolean;
 }) {
@@ -161,7 +165,7 @@ function CompactMetric({
       <div className="flex items-baseline justify-between gap-1">
         <span className="text-[11px] text-fg-muted">{label}</span>
         <span className={cn("text-[12px] font-semibold tabular-nums", valueColor)}>
-          {p.toFixed(0)}%
+          {p.toFixed(1)}%
         </span>
       </div>
       <div className="mt-1 h-[4px] w-full overflow-hidden rounded-full bg-[var(--track)]">
@@ -172,6 +176,9 @@ function CompactMetric({
           )}
           style={{ width: `${p > 0 ? Math.max(3, p) : 0}%` }}
         />
+      </div>
+      <div className="mt-1 truncate text-[10px] text-fg-subtle tabular-nums">
+        {sub}
       </div>
     </div>
   );
@@ -583,7 +590,7 @@ export function NodeCard({
   );
 }
 
-/** 2. Compact Card (4-column dense grid, ~35% shorter height) */
+/** 2. Compact Square Card (5-column layout, mirrors all 5 sections of Standard Card in scaled-down form) */
 export function CompactNodeCard({
   node,
   onOpenPingConfig,
@@ -613,18 +620,24 @@ export function CompactNodeCard({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "orbit-glass orbit-glass-interactive group relative flex min-h-[256px] cursor-pointer flex-col justify-between rounded-2xl p-3.5",
+        "orbit-glass orbit-glass-interactive group relative flex min-h-[272px] cursor-pointer flex-col justify-between rounded-2xl p-3",
         isFocused && "orbit-glass-focused",
         m.isOffline && "opacity-75"
       )}
     >
       <div>
+        {/* Row 1: Presence + Name + OS & Flag */}
         <header className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
             <PresenceDot presence={node.presence} size="sm" />
             <h3 className="truncate text-[13px] font-semibold tracking-tight text-fg transition-colors group-hover:text-[var(--accent)]">
               {node.name}
             </h3>
+            {node.message?.trim() ? (
+              <span title={node.message.trim()} className="shrink-0 text-warn">
+                <AlertTriangle className="size-3" />
+              </span>
+            ) : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -645,26 +658,54 @@ export function CompactNodeCard({
           </div>
         </header>
 
+        {/* Row 2: Symmetric Uptime & Price Pills */}
+        <div className="mt-2 flex items-center justify-between gap-1.5">
+          <span
+            className={cn(
+              "rounded-full bg-[var(--pill-bg)] px-2 py-0.5 text-[10px] leading-tight text-fg-muted tabular-nums",
+              m.isSyncing && "text-info",
+              m.isOffline && "text-bad"
+            )}
+          >
+            {m.uptimeBadge}
+          </span>
+
+          {m.priceLabel ? (
+            <span className="rounded-full bg-[var(--pill-bg)] px-2 py-0.5 text-[10px] leading-tight text-fg-muted tabular-nums">
+              {m.priceLabel}
+            </span>
+          ) : null}
+        </div>
+
+        {/* Row 3: Identical 2x2 Metrics Grid with concise secondary values */}
         <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
           <CompactMetric
             label="CPU"
             percent={m.isOffline ? 0 : node.cpu}
+            sub={`负载 ${node.load.toFixed(2)}`}
             title={`负载 ${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
           />
           <CompactMetric
             label="内存"
             percent={m.isOffline ? 0 : m.memPct}
+            sub={`${formatBytesCompact(node.ram)}/${formatBytesCompact(node.mem_total)}`}
             title={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
           />
           <CompactMetric
             label="硬盘"
             percent={m.diskPct}
+            sub={`${formatBytesCompact(node.disk)}/${formatBytesCompact(node.disk_total)}`}
             title={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
           />
           <CompactMetric
             label="流量"
             percent={m.limited ? m.trafficPct : 0}
             highlight={m.limited}
+            sub={
+              m.limited
+                ? `${formatBytesCompact(m.trafficUsed)}/${formatBytesCompact(node.traffic_limit)}`
+                : `${formatBytesCompact(node.net_total_up + node.net_total_down)} 累计`
+            }
             title={
               m.limited
                 ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
@@ -675,34 +716,45 @@ export function CompactNodeCard({
       </div>
 
       <div>
-        {/* Compact Speed + Expiry Row */}
-        <div className="orbit-well mt-3 flex items-center justify-between gap-1.5 rounded-xl px-2 py-1.5 text-[10.5px] tabular-nums">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="inline-flex items-center gap-0.5 truncate text-ok">
-              <ChevronUp className="size-2.5 shrink-0" />
-              <span className="truncate">
-                {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
-              </span>
+        {/* Row 4: Identical 3 Recessed Wells (Speed | Total Traffic | Expiry & Value) with clean unit formatting */}
+        <div className="mt-3 grid grid-cols-3 gap-1.5 text-[10px] leading-snug tabular-nums">
+          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5">
+            <span className="truncate text-ok">
+              ↑{m.isOffline ? "0B/s" : formatSpeedCompact(node.net_out)}
             </span>
-            <span className="inline-flex items-center gap-0.5 truncate text-info">
-              <ChevronDown className="size-2.5 shrink-0" />
-              <span className="truncate">
-                {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
-              </span>
+            <span className="truncate text-info">
+              ↓{m.isOffline ? "0B/s" : formatSpeedCompact(node.net_in)}
             </span>
           </div>
-          <span className="shrink-0 text-fg-muted">
-            {m.remainingDaysText !== "-" ? m.remainingDaysText : m.uptimeBadge}
-          </span>
+
+          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-fg-muted">
+            <span className="truncate">↑{formatBytesCompact(node.net_total_up)}</span>
+            <span className="truncate">↓{formatBytesCompact(node.net_total_down)}</span>
+          </div>
+
+          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-fg-muted">
+            <span
+              className={cn(
+                "truncate",
+                m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft <= 7 && "text-bad",
+                m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft > 7 && m.daysLeft <= 30 && "text-warn"
+              )}
+            >
+              {m.remainingDaysText}
+            </span>
+            <span className="truncate">
+              {m.paid ? formatMoney(m.remValue, m.nodeCurrency) : "-"}
+            </span>
+          </div>
         </div>
 
-        {/* Compact Ping Strip (up to 3 calm rows with smooth SVG sparkline) */}
-        <div className="orbit-well mt-2 space-y-1.5 rounded-xl px-2.5 py-2">
+        {/* Row 5: Ping Sparklines (up to 3 calm rows) */}
+        <div className="orbit-well mt-2 space-y-1 rounded-lg px-2 py-1.5">
           {slots.length > 0 ? (
             slots.map((s) => (
               <div
                 key={s.taskId}
-                className="grid grid-cols-[minmax(38px,54px)_1fr_auto_auto] items-center gap-1.5 text-[10.5px] leading-tight tabular-nums"
+                className="grid grid-cols-[minmax(36px,50px)_1fr_auto_auto] items-center gap-1.5 text-[10px] leading-tight tabular-nums"
                 title={`${s.taskName} → ${s.targetLabel}`}
               >
                 <span className="truncate text-fg-muted">
@@ -714,13 +766,13 @@ export function CompactNodeCard({
 
                 <PingSparkline slot={s} height={11} />
 
-                <span className={cn("w-9 text-right font-semibold", `health-text-${s.healthLevel}`)}>
+                <span className={cn("w-8 text-right font-semibold", `health-text-${s.healthLevel}`)}>
                   {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
                 </span>
 
                 <span
                   className={cn(
-                    "w-7 text-right text-[10px]",
+                    "w-7 text-right text-[9.5px]",
                     s.lossPercent >= 5
                       ? "text-bad"
                       : s.lossPercent > 1
@@ -733,7 +785,7 @@ export function CompactNodeCard({
               </div>
             ))
           ) : (
-            <div className="text-center text-[11px] text-fg-subtle">
+            <div className="text-center text-[10px] text-fg-subtle">
               {bundle?.loading ? "读取延迟..." : "无 Ping 任务"}
             </div>
           )}

@@ -37,6 +37,25 @@ export function formatBytesPerSecond(bytesPerSecond: number): string {
   return `${value} ${unit}/s`;
 }
 
+const COMPACT_UNITS = ["B", "K", "M", "G", "T", "P"] as const;
+
+export function formatBytesCompact(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0B";
+  let size = bytes;
+  let idx = 0;
+  while (size >= 1024 && idx < COMPACT_UNITS.length - 1) {
+    size /= 1024;
+    idx += 1;
+  }
+  const num =
+    size >= 100 ? size.toFixed(0) : size >= 10 ? size.toFixed(0) : size.toFixed(1).replace(/\.0$/, "");
+  return `${num}${COMPACT_UNITS[idx]}`;
+}
+
+export function formatSpeedCompact(bytesPerSecond: number): string {
+  return `${formatBytesCompact(bytesPerSecond)}/s`;
+}
+
 export function formatUptime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return "-";
   const days = Math.floor(seconds / 86400);
