@@ -33,6 +33,12 @@ import { FlagBadge } from "./FlagBadge";
 const DEG = Math.PI / 180;
 const ARC_STEPS = 48;
 const TRAIL_SEGMENTS = 9;
+/** < ~100 km on Earth radius (6371km) -> render as local orbital pulse loop */
+const LOCAL_DIST_RAD = 0.016;
+/** < ~900 km -> short-range arc gets elevated bridge + adaptive zoom */
+const NEAR_DIST_RAD = 0.14;
+
+type Vec3 = [number, number, number];
 
 interface GlobeNodePoint {
   node: DisplayNode;
@@ -43,6 +49,8 @@ interface GlobeNodePoint {
   cityLabel: string;
   slots: ResolvedPingSlot[];
   phase: number;
+  /** Maximum angular span (rad) among this node's active ping arcs */
+  maxArcDist: number;
 }
 
 interface PrecomputedArc {
@@ -54,7 +62,13 @@ interface PrecomputedArc {
   healthLevel: 0 | 1 | 2 | 3 | 4;
   phaseOffset: number;
   speed: number;
+  isLocalLoop: boolean;
+  angularDist: number;
+  trailSpan: number;
+  /** Packed [ux, uy, uz, elevFactor] * (ARC_STEPS + 1) */
   samples: Float32Array;
+  /** Sample index used to anchor the endpoint latency pill when focused */
+  labelSampleIdx: number;
 }
 
 interface ProjectedHit {
@@ -65,6 +79,17 @@ interface ProjectedHit {
   slots: ResolvedPingSlot[];
 }
 
+interface PendingLabel {
+  anchorX: number;
+  anchorY: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  color: string;
+}
+
 const countriesFeature = feature(
   worldAtlas as unknown as Topology<{ countries: GeometryCollection }>,
   (worldAtlas as unknown as Topology<{ countries: GeometryCollection }>).objects.countries
@@ -72,11 +97,124 @@ const countriesFeature = feature(
 
 const graticule = geoGraticule10();
 
-function toUnitSphere(lonDeg: number, latDeg: number): [number, number, number] {
+function toUnitSphere(lonDeg: number, latDeg: number): Vec3 {
   const lon = lonDeg * DEG;
   const lat = latDeg * DEG;
   const cosLat = Math.cos(lat);
   return [cosLat * Math.sin(lon), Math.sin(lat), cosLat * Math.cos(lon)];
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function normalize(v: Vec3): Vec3 {
+  const len = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / len, v[1] / len, v[2] / len];
+}
+
+/**
+ * Generates an inclined local orbital ring floating gently above a node
+ * for same-city / <100km ping probes (avoids fake geographic offsets).
+ */
+function buildLocalOrbitLoop(origin: Vec3, loopIndex: number): Float32Array {
+  const refAxis: Vec3 = Math.abs(origin[1]) > 0.92 ? [1, 0, 0] : [0, 1, 0];
+  const t1 = normalize(cross(refAxis, origin));
+  const t2 = normalize(cross(origin, t1));
+
+  // Slightly vary ring radius & tilt angle when a node has multiple local probes
+  const ringRadius = 0.032 + loopIndex * 0.011;
+  const tiltAngle = (32 + loopIndex * 24) * DEG;
+  const tiltAzimuth = loopIndex * 1.15;
+  const cosAz = Math.cos(tiltAzimuth);
+  const sinAz = Math.sin(tiltAzimuth);
+  const a1: Vec3 = [
+    t1[0] * cosAz + t2[0] * sinAz,
+    t1[1] * cosAz + t2[1] * sinAz,
+    t1[2] * cosAz + t2[2] * sinAz,
+  ];
+  const a2: Vec3 = [
+    -t1[0] * sinAz + t2[0] * cosAz,
+    -t1[1] * sinAz + t2[1] * cosAz,
+    -t1[2] * sinAz + t2[2] * cosAz,
+  ];
+
+  const samples = new Float32Array((ARC_STEPS + 1) * 4);
+  for (let i = 0; i <= ARC_STEPS; i++) {
+    const theta = (i / ARC_STEPS) * Math.PI * 2;
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+
+    // Ring tangent offset + subtle radial wave for tilted orbital look
+    const vx = origin[0] + ringRadius * (c * a1[0] + s * a2[0]);
+    const vy = origin[1] + ringRadius * (c * a1[1] + s * a2[1]);
+    const vz = origin[2] + ringRadius * (c * a1[2] + s * a2[2]);
+    const unit = normalize([vx, vy, vz]);
+    const elev = 1.032 + Math.sin(theta) * Math.sin(tiltAngle) * 0.028 + loopIndex * 0.008;
+
+    const base = i * 4;
+    samples[base] = unit[0];
+    samples[base + 1] = unit[1];
+    samples[base + 2] = unit[2];
+    samples[base + 3] = elev;
+  }
+  return samples;
+}
+
+/**
+ * Generates a great-circle elevated arc with optional lateral bowing so
+ * multiple routes sharing nearby/identical endpoints fan apart cleanly.
+ */
+function buildElevatedArc(
+  fromCoord: [number, number],
+  toCoord: [number, number],
+  dist: number,
+  fanOffset: number
+): Float32Array {
+  const interp = geoInterpolate(fromCoord, toCoord);
+  const fromVec = toUnitSphere(fromCoord[0], fromCoord[1]);
+  const toVec = toUnitSphere(toCoord[0], toCoord[1]);
+  const planeNormal = normalize(cross(fromVec, toVec));
+
+  // Short-range arcs get a graceful minimum bridge lift so they read clearly on the sphere
+  const baseLift =
+    dist < NEAR_DIST_RAD
+      ? Math.max(0.082, 0.068 + dist * 0.16)
+      : Math.min(0.25, 0.062 + dist * 0.115);
+  const liftBonus = Math.abs(fanOffset) * 0.022;
+  const maxLift = baseLift + liftBonus;
+
+  // Lateral bowing fans parallel arcs cleanly apart while pinning true endpoints
+  const bowScale = dist < NEAR_DIST_RAD ? 0.026 : 0.042;
+  const samples = new Float32Array((ARC_STEPS + 1) * 4);
+
+  for (let i = 0; i <= ARC_STEPS; i++) {
+    const u = i / ARC_STEPS;
+    const [lon, lat] = interp(u);
+    let unit = toUnitSphere(lon, lat);
+
+    if (fanOffset !== 0) {
+      const bow = Math.sin(u * Math.PI) * fanOffset * bowScale;
+      unit = normalize([
+        unit[0] + planeNormal[0] * bow,
+        unit[1] + planeNormal[1] * bow,
+        unit[2] + planeNormal[2] * bow,
+      ]);
+    }
+
+    const elev = 1 + Math.sin(u * Math.PI) * maxLift;
+    const base = i * 4;
+    samples[base] = unit[0];
+    samples[base + 1] = unit[1];
+    samples[base + 2] = unit[2];
+    samples[base + 3] = elev;
+  }
+
+  return samples;
 }
 
 function hashPhase(str: string): number {
@@ -91,6 +229,49 @@ function shortestAngleDelta(from: number, to: number): number {
   let diff = ((to - from + 540) % 360) - 180;
   if (diff < -180) diff += 360;
   return diff;
+}
+
+/**
+ * Lightweight iterative AABB relaxation to guarantee up to 3 focused latency pills
+ * never overlap even when endpoints sit within a few pixels of each other.
+ */
+function relaxLabels(labels: PendingLabel[], width: number, height: number): void {
+  const padX = 10;
+  const padY = 12;
+  const gap = 5;
+
+  for (let iter = 0; iter < 10; iter++) {
+    let moved = false;
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i + 1; j < labels.length; j++) {
+        const a = labels[i];
+        const b = labels[j];
+        const overlapX = (a.w + b.w) * 0.5 + gap - Math.abs(a.x - b.x);
+        const overlapY = (a.h + b.h) * 0.5 + gap - Math.abs(a.y - b.y);
+        if (overlapX > 0 && overlapY > 0) {
+          moved = true;
+          if (overlapY <= overlapX) {
+            const dir = a.y <= b.y ? -1 : 1;
+            const push = overlapY * 0.55;
+            a.y += dir * push;
+            b.y -= dir * push;
+          } else {
+            const dir = a.x <= b.x ? -1 : 1;
+            const push = overlapX * 0.55;
+            a.x += dir * push;
+            b.x -= dir * push;
+          }
+        }
+      }
+    }
+
+    // Keep inside canvas safe area
+    for (const lb of labels) {
+      lb.x = Math.max(padX + lb.w * 0.5, Math.min(width - padX - lb.w * 0.5, lb.x));
+      lb.y = Math.max(padY + lb.h * 0.5, Math.min(height - padY - lb.h * 0.5, lb.y));
+    }
+    if (!moved) break;
+  }
 }
 
 export function OrbitGlobe({
@@ -120,74 +301,129 @@ export function OrbitGlobe({
     setAutoRotate(settings.globeAutoRotate);
   }, [settings.globeAutoRotate]);
 
-  const globePoints = useMemo<GlobeNodePoint[]>(() => {
-    return nodes.map((node) => {
+  // Precompute nodes + proximity-aware 3D arcs/loops once per update
+  const { globePoints, precomputedArcs } = useMemo(() => {
+    const pts: GlobeNodePoint[] = [];
+    const arcs: PrecomputedArc[] = [];
+
+    for (const node of nodes) {
       const geo = resolveNodeGeo(node);
-      const [ux, uy, uz] = toUnitSphere(geo.coord[0], geo.coord[1]);
+      const originVec = toUnitSphere(geo.coord[0], geo.coord[1]);
       const bundle = pingBundles[node.uuid];
-      return {
-        node,
-        coord: geo.coord,
-        ux,
-        uy,
-        uz,
-        cityLabel: geo.label,
-        slots: bundle?.slots ?? [],
-        phase: hashPhase(node.uuid) * Math.PI * 2,
-      };
-    });
-  }, [nodes, pingBundles]);
+      const slots = bundle?.slots ?? [];
 
-  const precomputedArcs = useMemo<PrecomputedArc[]>(() => {
-    const list: PrecomputedArc[] = [];
-    for (const pt of globePoints) {
-      if (pt.node.presence === "offline") continue;
-      for (const slot of pt.slots) {
-        const rawDist = geoDistance(pt.coord, slot.targetCoord);
-        const dest: [number, number] =
-          rawDist < 0.025
-            ? [slot.targetCoord[0] + 2.8, slot.targetCoord[1] + 1.6]
-            : slot.targetCoord;
+      let maxArcDist = 0;
 
-        const interp = geoInterpolate(pt.coord, dest);
-        const dist = geoDistance(pt.coord, dest);
-        const maxLift = Math.min(0.24, 0.055 + dist * 0.11);
+      if (node.presence !== "offline" && slots.length > 0) {
+        // Split into local loops (<100km) and cross-city/global arcs
+        const localSlots: ResolvedPingSlot[] = [];
+        const remoteSlots: Array<{ slot: ResolvedPingSlot; dist: number }> = [];
 
-        const samples = new Float32Array((ARC_STEPS + 1) * 4);
-        for (let i = 0; i <= ARC_STEPS; i++) {
-          const u = i / ARC_STEPS;
-          const [lon, lat] = interp(u);
-          const [ux, uy, uz] = toUnitSphere(lon, lat);
-          const elev = 1 + Math.sin(u * Math.PI) * maxLift;
-          const base = i * 4;
-          samples[base] = ux;
-          samples[base + 1] = uy;
-          samples[base + 2] = uz;
-          samples[base + 3] = elev;
+        for (const slot of slots) {
+          const dist = geoDistance(geo.coord, slot.targetCoord);
+          if (dist > maxArcDist) maxArcDist = dist;
+          if (dist < LOCAL_DIST_RAD) {
+            localSlots.push(slot);
+          } else {
+            remoteSlots.push({ slot, dist });
+          }
         }
 
-        const speed =
-          slot.latencyMs !== null
-            ? Math.max(0.18, Math.min(0.45, 0.41 - slot.latencyMs / 850))
-            : 0.24;
-
-        list.push({
-          id: `${pt.node.uuid}:${slot.taskId}`,
-          nodeUuid: pt.node.uuid,
-          label: slot.label,
-          latencyMs: slot.latencyMs,
-          lossPercent: slot.lossPercent,
-          healthLevel: slot.healthLevel,
-          phaseOffset: hashPhase(`${pt.node.uuid}-${slot.taskId}`),
-          speed,
-          samples,
+        // 1. Local orbital loops (stacked cleanly by ring radius & tilt)
+        localSlots.forEach((slot, idx) => {
+          const speed =
+            slot.latencyMs !== null
+              ? Math.max(0.24, Math.min(0.46, 0.42 - slot.latencyMs / 900))
+              : 0.3;
+          arcs.push({
+            id: `${node.uuid}:${slot.taskId}`,
+            nodeUuid: node.uuid,
+            label: slot.label,
+            latencyMs: slot.latencyMs,
+            lossPercent: slot.lossPercent,
+            healthLevel: slot.healthLevel,
+            phaseOffset: hashPhase(`${node.uuid}-${slot.taskId}`),
+            speed,
+            isLocalLoop: true,
+            angularDist: 0,
+            trailSpan: 0.24,
+            samples: buildLocalOrbitLoop(originVec, idx),
+            // Anchor badge along distinct quadrants of the ring
+            labelSampleIdx: Math.round(((idx * 0.33 + 0.12) % 1) * ARC_STEPS),
+          });
         });
-      }
-    }
-    return list;
-  }, [globePoints]);
 
-  // Persistent Refs for smooth 60/120fps rendering without tearing down canvas
+        // 2. Group remote arcs whose destinations sit within ~380km of each other to fan them out
+        const assignedCluster = new Array<number>(remoteSlots.length).fill(-1);
+        const clusters: number[][] = [];
+        for (let i = 0; i < remoteSlots.length; i++) {
+          if (assignedCluster[i] !== -1) continue;
+          const group = [i];
+          assignedCluster[i] = clusters.length;
+          for (let j = i + 1; j < remoteSlots.length; j++) {
+            if (assignedCluster[j] !== -1) continue;
+            if (
+              geoDistance(
+                remoteSlots[i].slot.targetCoord,
+                remoteSlots[j].slot.targetCoord
+              ) < 0.06
+            ) {
+              assignedCluster[j] = clusters.length;
+              group.push(j);
+            }
+          }
+          clusters.push(group);
+        }
+
+        for (const group of clusters) {
+          const count = group.length;
+          group.forEach((slotIdx, rank) => {
+            const { slot, dist } = remoteSlots[slotIdx];
+            // Symmetric fan offsets: 1 -> [0], 2 -> [-0.6, +0.6], 3 -> [-1, 0, +1]
+            const fanOffset =
+              count === 1 ? 0 : count === 2 ? (rank === 0 ? -0.65 : 0.65) : rank - 1;
+
+            const speed =
+              slot.latencyMs !== null
+                ? Math.max(0.18, Math.min(0.45, 0.41 - slot.latencyMs / 850))
+                : 0.24;
+
+            arcs.push({
+              id: `${node.uuid}:${slot.taskId}`,
+              nodeUuid: node.uuid,
+              label: slot.label,
+              latencyMs: slot.latencyMs,
+              lossPercent: slot.lossPercent,
+              healthLevel: slot.healthLevel,
+              phaseOffset: hashPhase(`${node.uuid}-${slot.taskId}`),
+              speed,
+              isLocalLoop: false,
+              angularDist: dist,
+              trailSpan: dist < NEAR_DIST_RAD ? 0.15 : 0.19,
+              samples: buildElevatedArc(geo.coord, slot.targetCoord, dist, fanOffset),
+              labelSampleIdx: ARC_STEPS,
+            });
+          });
+        }
+      }
+
+      pts.push({
+        node,
+        coord: geo.coord,
+        ux: originVec[0],
+        uy: originVec[1],
+        uz: originVec[2],
+        cityLabel: geo.label,
+        slots,
+        phase: hashPhase(node.uuid) * Math.PI * 2,
+        maxArcDist,
+      });
+    }
+
+    return { globePoints: pts, precomputedArcs: arcs };
+  }, [nodes, pingBundles]);
+
+  // Persistent Refs for smooth 60/120fps rendering without restarting RAF
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
 
@@ -209,6 +445,8 @@ export function OrbitGlobe({
   const rotationRef = useRef<[number, number, number]>([-112, -22, 0]);
   const velocityRef = useRef<[number, number]>([0, 0]);
   const targetRotationRef = useRef<[number, number] | null>(null);
+  const zoomRef = useRef(1);
+  const targetZoomRef = useRef(1);
   const draggingRef = useRef(false);
   const dragMetaRef = useRef<{
     startX: number;
@@ -219,9 +457,11 @@ export function OrbitGlobe({
   } | null>(null);
   const projectedHitsRef = useRef<ProjectedHit[]>([]);
 
+  // Focus kinematics: spin toward node + smart proximity zoom-in when arcs are short-range
   useEffect(() => {
     if (!focusedNodeUuid) {
       targetRotationRef.current = null;
+      targetZoomRef.current = 1;
       return;
     }
     const found = globePointsRef.current.find((p) => p.node.uuid === focusedNodeUuid);
@@ -231,7 +471,14 @@ export function OrbitGlobe({
       -found.coord[0],
       Math.max(-52, Math.min(52, -found.coord[1])),
     ];
-  }, [focusedNodeUuid]);
+    if (found.slots.length > 0 && found.maxArcDist < 0.08) {
+      targetZoomRef.current = 1.38;
+    } else if (found.slots.length > 0 && found.maxArcDist < 0.28) {
+      targetZoomRef.current = 1.22;
+    } else {
+      targetZoomRef.current = 1.07;
+    }
+  }, [focusedNodeUuid, globePoints]);
 
   const activePoint = useMemo(() => {
     const id = hoveredHit?.node.uuid ?? focusedNodeUuid;
@@ -270,11 +517,12 @@ export function OrbitGlobe({
     let rimGrad: CanvasGradient | null = null;
 
     const rebuildGradients = (cx: number, cy: number, radius: number, dark: boolean) => {
-      const key = `${cx.toFixed(1)}:${cy.toFixed(1)}:${radius.toFixed(1)}:${dark ? 1 : 0}`;
+      // Bucket radius to 0.5px increments to avoid thrashing gradients during micro-zoom
+      const key = `${cx.toFixed(1)}:${cy.toFixed(1)}:${Math.round(radius * 2)}:${dark ? 1 : 0}`;
       if (key === cachedGradKey) return;
       cachedGradKey = key;
 
-      haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.28);
+      haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.26);
       if (dark) {
         haloGrad.addColorStop(0, "rgba(45, 212, 159, 0.12)");
         haloGrad.addColorStop(0.5, "rgba(148, 163, 184, 0.035)");
@@ -285,7 +533,6 @@ export function OrbitGlobe({
         haloGrad.addColorStop(1, "rgba(15, 118, 110, 0)");
       }
 
-      // Refined obsidian / porcelain glass sphere (never garish blue)
       sphereGrad = ctx.createRadialGradient(
         cx - radius * 0.36,
         cy - radius * 0.34,
@@ -348,6 +595,10 @@ export function OrbitGlobe({
       const arcs = arcsRef.current;
       const focusId = hoveredUuidRef.current ?? focusedUuidRef.current;
 
+      // Smooth exponential zoom interpolation
+      const zoomEase = 1 - Math.exp(-6.2 * dt);
+      zoomRef.current += (targetZoomRef.current - zoomRef.current) * zoomEase;
+
       if (!draggingRef.current) {
         const target = targetRotationRef.current;
         if (target) {
@@ -380,7 +631,8 @@ export function OrbitGlobe({
 
       const cx = width * 0.5;
       const cy = height * 0.51;
-      const radius = Math.min(width * 0.43, height * 0.44);
+      const baseRadius = Math.min(width * 0.41, height * 0.42);
+      const radius = baseRadius * zoomRef.current;
       rebuildGradients(cx, cy, radius, dark);
 
       const rot = rotationRef.current;
@@ -397,10 +649,10 @@ export function OrbitGlobe({
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Subtle halo
+      // 1. Halo
       if (haloGrad) {
         ctx.beginPath();
-        ctx.arc(cx, cy, radius * 1.28, 0, Math.PI * 2);
+        ctx.arc(cx, cy, radius * 1.26, 0, Math.PI * 2);
         ctx.fillStyle = haloGrad;
         ctx.fill();
       }
@@ -413,7 +665,7 @@ export function OrbitGlobe({
         ctx.fill();
       }
 
-      // 3. Hairline silver graticule
+      // 3. Hairline graticule
       ctx.beginPath();
       mapPath(graticule);
       ctx.strokeStyle = dark
@@ -422,7 +674,7 @@ export function OrbitGlobe({
       ctx.lineWidth = 0.6;
       ctx.stroke();
 
-      // 4. Refined low-saturation vector continents
+      // 4. Vector continents
       ctx.beginPath();
       mapPath(countriesFeature);
       ctx.fillStyle = dark
@@ -448,9 +700,11 @@ export function OrbitGlobe({
       ctx.lineWidth = 0.9;
       ctx.stroke();
 
-      // 6. Elevated great-circle Ping arcs with smooth comet trail
+      // 6. Proximity-aware elevated Ping arcs + local orbital loops
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
+      const pendingLabels: PendingLabel[] = [];
+      ctx.font = '500 10px "Inter", -apple-system, sans-serif';
 
       for (let a = 0; a < arcs.length; a++) {
         const arc = arcs[a];
@@ -497,19 +751,31 @@ export function OrbitGlobe({
         }
 
         ctx.strokeStyle = arcColor;
-        ctx.globalAlpha = isFocusedArc ? (focusId ? 0.72 : 0.32) : 0.06;
-        ctx.lineWidth = isFocusedArc && focusId ? 1.55 : 1.0;
+        ctx.globalAlpha = isFocusedArc
+          ? focusId
+            ? arc.isLocalLoop
+              ? 0.62
+              : 0.72
+            : 0.32
+          : 0.06;
+        ctx.lineWidth = isFocusedArc && focusId ? 1.5 : 1.0;
         if (arc.lossPercent >= 5) ctx.setLineDash([4, 4]);
         ctx.stroke();
         if (arc.lossPercent >= 5) ctx.setLineDash([]);
 
         if (isFocusedArc) {
           const headProgress = (t * arc.speed + arc.phaseOffset) % 1;
-          const trailSpan = 0.18;
+          const trailSpan = arc.trailSpan;
 
           const sampleAt = (u: number): [number, number, number] => {
-            const clamped = u < 0 ? 0 : u > 1 ? 1 : u;
-            const fIdx = clamped * ARC_STEPS;
+            const wrapped = arc.isLocalLoop
+              ? ((u % 1) + 1) % 1
+              : u < 0
+                ? 0
+                : u > 1
+                  ? 1
+                  : u;
+            const fIdx = wrapped * ARC_STEPS;
             const i0 = Math.floor(fIdx);
             const i1 = i0 < ARC_STEPS ? i0 + 1 : ARC_STEPS;
             const frac = fIdx - i0;
@@ -523,8 +789,8 @@ export function OrbitGlobe({
           for (let seg = 0; seg < TRAIL_SEGMENTS; seg++) {
             const u0 = headProgress - ((seg + 1) / TRAIL_SEGMENTS) * trailSpan;
             const u1 = headProgress - (seg / TRAIL_SEGMENTS) * trailSpan;
-            if (u1 <= 0) continue;
-            const [x0, y0, z0] = sampleAt(Math.max(0, u0));
+            if (!arc.isLocalLoop && u1 <= 0) continue;
+            const [x0, y0, z0] = sampleAt(arc.isLocalLoop ? u0 : Math.max(0, u0));
             const [x1, y1, z1] = sampleAt(u1);
             if (z0 < -0.02 || z1 < -0.02) continue;
 
@@ -534,58 +800,70 @@ export function OrbitGlobe({
             ctx.lineTo(x1, y1);
             ctx.strokeStyle = arcColor;
             ctx.globalAlpha = fade * fade * (focusId ? 0.92 : 0.65);
-            ctx.lineWidth = (focusId ? 2.5 : 1.8) * (0.3 + 0.7 * fade);
+            ctx.lineWidth = (focusId ? 2.4 : 1.75) * (0.3 + 0.7 * fade);
             ctx.stroke();
           }
 
           const [hx, hy, hz] = sampleAt(headProgress);
           if (hz > -0.02) {
             ctx.beginPath();
-            ctx.arc(hx, hy, focusId ? 5.0 : 3.4, 0, Math.PI * 2);
+            ctx.arc(hx, hy, focusId ? 4.8 : 3.4, 0, Math.PI * 2);
             ctx.fillStyle = arcColor;
             ctx.globalAlpha = focusId ? 0.28 : 0.18;
             ctx.fill();
 
             ctx.beginPath();
-            ctx.arc(hx, hy, focusId ? 2.0 : 1.4, 0, Math.PI * 2);
+            ctx.arc(hx, hy, focusId ? 1.9 : 1.4, 0, Math.PI * 2);
             ctx.fillStyle = dark ? "#ffffff" : arcColor;
             ctx.globalAlpha = focusId ? 0.98 : 0.85;
             ctx.fill();
           }
 
-          if (focusId && arcZ[ARC_STEPS] > 0.01) {
-            const dx = arcX[ARC_STEPS];
-            const dy = arcY[ARC_STEPS];
+          // Collect focused destination pill for collision-free placement
+          const lIdx = arc.labelSampleIdx;
+          if (focusId && arcZ[lIdx] > 0.01) {
+            const ax = arcX[lIdx];
+            const ay = arcY[lIdx];
 
-            ctx.beginPath();
-            ctx.arc(dx, dy, 2.6, 0, Math.PI * 2);
-            ctx.fillStyle = arcColor;
-            ctx.globalAlpha = 0.95;
-            ctx.fill();
+            if (!arc.isLocalLoop) {
+              ctx.beginPath();
+              ctx.arc(ax, ay, 2.6, 0, Math.PI * 2);
+              ctx.fillStyle = arcColor;
+              ctx.globalAlpha = 0.95;
+              ctx.fill();
+            }
 
-            const badge = `${arc.label} ${
+            const text = `${arc.label} ${
               arc.latencyMs !== null ? `${Math.round(arc.latencyMs)}ms` : "-"
             }`;
-            ctx.font = '500 10px "Inter", -apple-system, sans-serif';
-            const tw = ctx.measureText(badge).width;
-            const bx = dx + 7;
-            const by = dy - 9;
+            const w = ctx.measureText(text).width + 12;
+            const h = 18;
 
-            ctx.globalAlpha = 0.92;
-            ctx.fillStyle = dark
-              ? "rgba(10, 13, 18, 0.9)"
-              : "rgba(255, 255, 255, 0.95)";
-            ctx.strokeStyle = dark
-              ? "rgba(255, 255, 255, 0.16)"
-              : "rgba(15, 23, 42, 0.14)";
-            ctx.lineWidth = 0.8;
-            ctx.beginPath();
-            ctx.roundRect(bx, by, tw + 10, 17, 5);
-            ctx.fill();
-            ctx.stroke();
+            // Push initial label position radially away from the arc origin so tight hubs fan outward
+            const ox = arcX[0];
+            const oy = arcY[0];
+            let dx = ax - ox;
+            let dy = ay - oy;
+            const dLen = Math.hypot(dx, dy);
+            if (dLen < 4) {
+              const ang = pendingLabels.length * 2.1 - 0.8;
+              dx = Math.cos(ang);
+              dy = Math.sin(ang);
+            } else {
+              dx /= dLen;
+              dy /= dLen;
+            }
 
-            ctx.fillStyle = dark ? "#f3f5f8" : "#11161d";
-            ctx.fillText(badge, bx + 5, by + 11.5);
+            pendingLabels.push({
+              anchorX: ax,
+              anchorY: ay,
+              x: ax + dx * (w * 0.45 + 14),
+              y: ay + dy * 18,
+              w,
+              h,
+              text,
+              color: arcColor,
+            });
           }
         }
       }
@@ -644,6 +922,50 @@ export function OrbitGlobe({
         ctx.fill();
       }
 
+      // 8. Draw collision-relaxed focused labels + hairline leader lines
+      if (pendingLabels.length > 0) {
+        relaxLabels(pendingLabels, width, height);
+
+        for (const lb of pendingLabels) {
+          const distToAnchor = Math.hypot(lb.x - lb.anchorX, lb.y - lb.anchorY);
+          if (distToAnchor > 10) {
+            ctx.beginPath();
+            ctx.moveTo(lb.anchorX, lb.anchorY);
+            ctx.lineTo(lb.x, lb.y);
+            ctx.strokeStyle = lb.color;
+            ctx.globalAlpha = 0.45;
+            ctx.lineWidth = 0.75;
+            ctx.stroke();
+          }
+
+          const bx = lb.x - lb.w * 0.5;
+          const by = lb.y - lb.h * 0.5;
+
+          ctx.globalAlpha = 0.92;
+          ctx.fillStyle = dark
+            ? "rgba(10, 13, 18, 0.9)"
+            : "rgba(255, 255, 255, 0.95)";
+          ctx.strokeStyle = dark
+            ? "rgba(255, 255, 255, 0.15)"
+            : "rgba(15, 23, 42, 0.14)";
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, lb.w, lb.h, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          // Small status accent bar inside left edge of pill
+          ctx.fillStyle = lb.color;
+          ctx.globalAlpha = 0.95;
+          ctx.beginPath();
+          ctx.arc(bx + 5.5, lb.y, 2, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = dark ? "#f3f5f8" : "#11161d";
+          ctx.fillText(lb.text, bx + 10, lb.y + 3.5);
+        }
+      }
+
       projectedHitsRef.current = hits;
       ctx.restore();
       rafId = requestAnimationFrame(draw);
@@ -679,6 +1001,7 @@ export function OrbitGlobe({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     draggingRef.current = true;
     targetRotationRef.current = null;
+    targetZoomRef.current = 1;
     velocityRef.current = [0, 0];
     dragMetaRef.current = {
       startX: e.clientX,
@@ -741,6 +1064,7 @@ export function OrbitGlobe({
   const resetView = () => {
     setFocusedNodeUuid(null);
     velocityRef.current = [0, 0];
+    targetZoomRef.current = 1;
     targetRotationRef.current = [-112, -22];
   };
 
@@ -754,13 +1078,11 @@ export function OrbitGlobe({
           ref={containerRef}
           className="relative h-[290px] w-full select-none sm:h-[340px]"
         >
-          {/* Minimal floating status tag */}
           <div className="pointer-events-none absolute left-5 top-4 z-10 flex items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle uppercase">
             <span className="size-1.5 rounded-full bg-ok" />
             <span>Global Orbit · {precomputedArcs.length} Links</span>
           </div>
 
-          {/* Minimal floating controls */}
           <div className="absolute right-4 top-3.5 z-10 flex items-center gap-1">
             <button
               type="button"
@@ -797,7 +1119,6 @@ export function OrbitGlobe({
             )}
           />
 
-          {/* Subtle bottom-left jump pills */}
           <div className="absolute bottom-3.5 left-4 right-4 z-10 flex flex-wrap items-center gap-1.5">
             {globePoints.slice(0, 7).map((pt) => {
               const selected = focusedNodeUuid === pt.node.uuid;
@@ -822,7 +1143,6 @@ export function OrbitGlobe({
 
         {/* Right: Editorial Cluster Overview + Active Node Ping Arc HUD */}
         <div className="flex flex-col justify-between border-t border-[var(--border)] p-5 sm:p-6 lg:border-l lg:border-t-0">
-          {/* Top: 2x2 Clean Editorial Metrics */}
           {settings.showStatsBar ? (
             <div className="grid grid-cols-2 gap-x-6 gap-y-5">
               <div>
@@ -899,7 +1219,6 @@ export function OrbitGlobe({
             </div>
           ) : null}
 
-          {/* Bottom: Focused Node Live Ping Arc Summary */}
           {activePoint ? (
             <div className="mt-5 border-t border-[var(--border)] pt-4">
               <div className="mb-2.5 flex items-center justify-between gap-2">

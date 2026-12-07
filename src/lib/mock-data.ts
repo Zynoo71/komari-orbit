@@ -217,10 +217,11 @@ const MOCK_TASKS_BY_NODE: Record<
   Array<{ id: number; name: string; baseMs: number; jitter: number; lossRate: number }>
 > = {
   "mock-hk-01": [
-    { id: 101, name: "上海电信", baseMs: 28, jitter: 4, lossRate: 0.002 },
+    { id: 101, name: "香港 HKIX", baseMs: 2, jitter: 1, lossRate: 0 },
     { id: 102, name: "广州移动", baseMs: 14, jitter: 3, lossRate: 0.001 },
-    { id: 103, name: "北京联通", baseMs: 42, jitter: 5, lossRate: 0.005 },
-    { id: 104, name: "东京 Equinix", baseMs: 46, jitter: 3, lossRate: 0 },
+    { id: 103, name: "深圳电信", baseMs: 11, jitter: 2, lossRate: 0.002 },
+    { id: 104, name: "上海电信", baseMs: 28, jitter: 4, lossRate: 0.004 },
+    { id: 105, name: "北京联通", baseMs: 42, jitter: 5, lossRate: 0.005 },
   ],
   "mock-jp-01": [
     { id: 201, name: "上海电信", baseMs: 56, jitter: 8, lossRate: 0.008 },
