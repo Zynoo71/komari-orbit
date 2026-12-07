@@ -15,7 +15,6 @@ import {
   Compass,
   Pause,
   Play,
-  SlidersHorizontal,
 } from "lucide-react";
 import { useApp } from "@/contexts/AppContext";
 import { formatMoney } from "@/lib/billing";
@@ -28,7 +27,6 @@ import {
 import { resolveNodeGeo } from "@/lib/geo";
 import { healthLevelToHex } from "@/lib/ping-stats";
 import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
-import { FlagBadge } from "./FlagBadge";
 
 const DEG = Math.PI / 180;
 const ARC_STEPS = 48;
@@ -276,11 +274,7 @@ function relaxLabels(labels: PendingLabel[], width: number, height: number): voi
   }
 }
 
-export function OrbitGlobe({
-  onOpenPingConfig,
-}: {
-  onOpenPingConfig: (nodeUuid?: string) => void;
-}) {
+export function OrbitGlobe() {
   const {
     nodes,
     overview,
@@ -289,7 +283,6 @@ export function OrbitGlobe({
     settings,
     focusedNodeUuid,
     setFocusedNodeUuid,
-    goInstance,
   } = useApp();
 
   const isDark = resolvedTheme === "dark";
@@ -486,16 +479,6 @@ export function OrbitGlobe({
     }
   }, [focusedNodeUuid, globePoints]);
 
-  const activePoint = useMemo(() => {
-    const id = hoveredHit?.node.uuid ?? focusedNodeUuid;
-    if (id) return globePoints.find((p) => p.node.uuid === id) ?? null;
-    return (
-      globePoints.find((p) => p.slots.length > 0 && p.node.online) ??
-      globePoints[0] ??
-      null
-    );
-  }, [globePoints, hoveredHit, focusedNodeUuid]);
-
   useEffect(() => {
     if (!settings.showGlobe) return;
     const canvas = canvasRef.current;
@@ -569,8 +552,8 @@ export function OrbitGlobe({
 
     const resize = () => {
       const rect = container.getBoundingClientRect();
-      const nextW = Math.max(260, Math.floor(rect.width));
-      const nextH = Math.max(260, Math.floor(rect.height));
+      const nextW = Math.max(240, Math.floor(rect.width));
+      const nextH = Math.max(220, Math.floor(rect.height));
       const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
       if (nextW === width && nextH === height && nextDpr === dpr && canvas.width > 0) {
         return;
@@ -1103,11 +1086,16 @@ export function OrbitGlobe({
 
   return (
     <section className="orbit-glass relative overflow-hidden rounded-3xl">
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+      <div
+        className={cn(
+          "grid grid-cols-1",
+          settings.showStatsBar && "lg:grid-cols-[minmax(0,1.06fr)_minmax(0,0.94fr)]"
+        )}
+      >
         {/* Left: Seamless Floating Luminous Vector Globe */}
         <div
           ref={containerRef}
-          className="relative h-[290px] w-full select-none sm:h-[340px]"
+          className="relative h-[245px] w-full select-none sm:h-[272px]"
         >
           <div className="pointer-events-none absolute left-5 top-4 z-10 flex items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle uppercase">
             <span className="size-1.5 rounded-full bg-ok" />
@@ -1150,7 +1138,7 @@ export function OrbitGlobe({
             )}
           />
 
-          <div className="absolute bottom-3.5 left-4 right-4 z-10 flex flex-wrap items-center gap-1.5">
+          <div className="absolute bottom-3 left-4 right-4 z-10 flex flex-wrap items-center gap-1.5">
             {globePoints.slice(0, 7).map((pt) => {
               const selected = focusedNodeUuid === pt.node.uuid;
               return (
@@ -1172,16 +1160,16 @@ export function OrbitGlobe({
           </div>
         </div>
 
-        {/* Right: Editorial Cluster Overview + Active Node Ping Arc HUD */}
-        <div className="flex flex-col justify-between border-t border-[var(--border)] p-5 sm:p-6 lg:border-l lg:border-t-0">
-          {settings.showStatsBar ? (
-            <div className="grid grid-cols-2 gap-x-6 gap-y-5">
+        {/* Right: Pure Global Cluster Overview (no duplicate single-node block) */}
+        {settings.showStatsBar ? (
+          <div className="flex flex-col justify-center border-t border-[var(--border)] px-6 py-5 sm:px-8 lg:border-l lg:border-t-0">
+            <div className="grid grid-cols-2 gap-x-8 gap-y-6">
               <div>
                 <div className="text-xs text-fg-muted">在线节点</div>
-                <div className="mt-1 flex items-baseline gap-1.5">
+                <div className="mt-1.5 flex items-baseline gap-1.5">
                   <span
                     className={cn(
-                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]",
+                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[30px]",
                       !overview.liveReady && overview.online === 0
                         ? "text-info text-lg sm:text-xl"
                         : "text-ok"
@@ -1195,7 +1183,7 @@ export function OrbitGlobe({
                     / {overview.total}
                   </span>
                 </div>
-                <div className="mt-1 text-[11.5px] text-fg-muted">
+                <div className="mt-1.5 text-[11.5px] text-fg-muted">
                   {!overview.liveReady && overview.syncing > 0
                     ? "正在建立实时连接"
                     : overview.offline > 0
@@ -1206,10 +1194,10 @@ export function OrbitGlobe({
 
               <div>
                 <div className="text-xs text-fg-muted">实时带宽</div>
-                <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[26px]">
+                <div className="mt-1.5 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]">
                   {formatBytesPerSecond(overview.speedUp + overview.speedDown)}
                 </div>
-                <div className="mt-1 flex items-center gap-2.5 text-[11.5px] tabular-nums">
+                <div className="mt-1.5 flex items-center gap-3 text-[11.5px] tabular-nums">
                   <span className="inline-flex items-center gap-0.5 text-ok">
                     <ArrowUp className="size-3" />
                     {formatBytesPerSecond(overview.speedUp)}
@@ -1223,13 +1211,13 @@ export function OrbitGlobe({
 
               <div>
                 <div className="text-xs text-fg-muted">累计流量</div>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[26px]">
+                <div className="mt-1.5 flex items-baseline gap-1">
+                  <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]">
                     {traffic.value}
                   </span>
                   <span className="text-xs text-fg-subtle">{traffic.unit}</span>
                 </div>
-                <div className="mt-1 flex items-center gap-2.5 text-[11.5px] text-fg-muted tabular-nums">
+                <div className="mt-1.5 flex items-center gap-3 text-[11.5px] text-fg-muted tabular-nums">
                   <span>↑ {formatBytes(overview.trafficUp)}</span>
                   <span>↓ {formatBytes(overview.trafficDown)}</span>
                 </div>
@@ -1238,107 +1226,18 @@ export function OrbitGlobe({
               {settings.showAssets ? (
                 <div>
                   <div className="text-xs text-fg-muted">节点资产</div>
-                  <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[26px]">
+                  <div className="mt-1.5 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]">
                     {formatMoney(overview.totalValue, overview.currency)}
                   </div>
-                  <div className="mt-1 truncate text-[11.5px] text-fg-muted tabular-nums">
+                  <div className="mt-1.5 truncate text-[11.5px] text-fg-muted tabular-nums">
                     剩余 {formatMoney(overview.remainingValue, overview.currency)} · 月均{" "}
                     {formatMoney(overview.monthlyEquivalent, overview.currency)}
                   </div>
                 </div>
               ) : null}
             </div>
-          ) : null}
-
-          {activePoint ? (
-            <div className="mt-5 border-t border-[var(--border)] pt-4">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <FlagBadge region={activePoint.node.region} />
-                  <button
-                    type="button"
-                    onClick={() => goInstance(activePoint.node.uuid)}
-                    className="truncate text-[13px] font-semibold text-fg hover:text-[var(--accent)]"
-                  >
-                    {activePoint.node.name}
-                  </button>
-                  <span className="text-[11px] text-fg-subtle">
-                    · {activePoint.cityLabel}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenPingConfig(activePoint.node.uuid)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] text-fg-muted transition-colors hover:bg-[var(--well)] hover:text-fg"
-                >
-                  <SlidersHorizontal className="size-3" />
-                  自定义
-                </button>
-              </div>
-
-              {activePoint.slots.length > 0 ? (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {activePoint.slots.map((slot) => (
-                    <div
-                      key={slot.taskId}
-                      className="orbit-well rounded-xl px-3 py-2"
-                    >
-                      <div className="flex items-center justify-between gap-1 text-[11px] text-fg-muted">
-                        <span className="truncate font-medium">
-                          {slot.targetKind === "node" ? "↗ " : ""}
-                          {slot.label}
-                        </span>
-                        {slot.targetKind === "node" && slot.targetNodeUuid ? (
-                          <button
-                            type="button"
-                            onClick={() => setFocusedNodeUuid(slot.targetNodeUuid ?? null)}
-                            className="shrink-0 truncate text-[10.5px] text-info hover:underline"
-                            title={`跳转到目标节点 ${slot.targetLabel}`}
-                          >
-                            {slot.targetLabel}
-                          </button>
-                        ) : (
-                          <span className="shrink-0 text-[10.5px] text-fg-subtle">
-                            {slot.targetLabel}
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-1 flex items-baseline justify-between gap-1 tabular-nums">
-                        <span
-                          className={cn(
-                            "text-[15px] font-semibold tracking-tight",
-                            `health-text-${slot.healthLevel}`
-                          )}
-                        >
-                          {slot.latencyMs !== null
-                            ? `${Math.round(slot.latencyMs)} ms`
-                            : "-"}
-                        </span>
-                        <span
-                          className={cn(
-                            "text-[11px]",
-                            slot.lossPercent >= 5
-                              ? "text-bad"
-                              : slot.lossPercent > 1
-                                ? "text-warn"
-                                : "text-fg-subtle"
-                          )}
-                        >
-                          {slot.lossPercent.toFixed(1)}%
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="orbit-well rounded-xl px-3 py-2.5 text-center text-xs text-fg-subtle">
-                  该节点暂无绑定的 Ping 监控任务
-                </div>
-              )}
-            </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
     </section>
   );
