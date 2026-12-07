@@ -13,7 +13,7 @@ export function HomePage({
 }: {
   onOpenPingConfig: (nodeUuid?: string) => void;
 }) {
-  const { nodes, pingBundles, error, loading, refresh } = useApp();
+  const { nodes, pingBundles, settings, error, loading, refresh } = useApp();
 
   const [selectedGroup, setSelectedGroup] = useState("ALL");
   const [search, setSearch] = useState("");
@@ -81,12 +81,11 @@ export function HomePage({
 
   if (loading && nodes.length === 0) {
     return (
-      <div className="space-y-4">
-        <div className="orbit-glass h-24 animate-pulse rounded-2xl" />
-        <div className="orbit-glass h-72 animate-pulse rounded-2xl" />
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+      <div className="space-y-5">
+        <div className="orbit-glass h-80 animate-pulse rounded-3xl" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }, (_, i) => (
-            <div key={i} className="orbit-glass h-60 animate-pulse rounded-2xl" />
+            <div key={i} className="orbit-glass h-72 animate-pulse rounded-2xl" />
           ))}
         </div>
       </div>
@@ -95,7 +94,7 @@ export function HomePage({
 
   if (error) {
     return (
-      <div className="orbit-glass rounded-2xl p-8 text-center">
+      <div className="orbit-glass rounded-2xl p-10 text-center">
         <p className="text-sm text-bad">{error}</p>
         <button
           type="button"
@@ -109,10 +108,13 @@ export function HomePage({
   }
 
   return (
-    <div className="space-y-4">
-      <StatsBar />
-
-      <OrbitGlobe onOpenPingConfig={onOpenPingConfig} />
+    <div className="space-y-5">
+      {/* When globe is enabled, overview stats are integrated into the Hero Observatory */}
+      {settings.showGlobe ? (
+        <OrbitGlobe onOpenPingConfig={onOpenPingConfig} />
+      ) : (
+        <StatsBar />
+      )}
 
       <Toolbar
         groups={groups}
@@ -128,7 +130,7 @@ export function HomePage({
       />
 
       {filteredNodes.length > 0 ? (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredNodes.map((node) => (
             <NodeCard
               key={node.uuid}
@@ -138,10 +140,10 @@ export function HomePage({
           ))}
         </div>
       ) : (
-        <div className="orbit-glass rounded-2xl p-10 text-center">
-          <p className="text-sm font-medium">没有符合当前筛选条件的节点</p>
+        <div className="orbit-glass rounded-2xl p-12 text-center">
+          <p className="text-sm font-medium">没有符合条件的节点</p>
           <p className="mt-1 text-xs text-fg-muted">
-            可尝试清空关键词或切换回“全部节点”
+            可尝试清空关键词或切换回“全部”
           </p>
         </div>
       )}

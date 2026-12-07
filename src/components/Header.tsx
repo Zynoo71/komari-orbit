@@ -18,44 +18,35 @@ export function Header({
   const isDark = resolvedTheme === "dark";
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--bg)_78%,transparent)] backdrop-blur-xl">
-      <div className="mx-auto flex h-15 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 bg-[color-mix(in_srgb,var(--bg)_72%,transparent)] backdrop-blur-xl">
+      <div className="mx-auto flex h-14 w-full max-w-[1400px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <button
           type="button"
           onClick={goHome}
-          className="flex min-w-0 items-center gap-2.5 text-left transition-opacity hover:opacity-85"
+          className="flex min-w-0 items-center gap-2.5 text-left transition-opacity hover:opacity-80"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
-            <Orbit className="size-4.5" />
+          <Orbit className="size-[18px] shrink-0 text-[var(--accent)]" />
+          <span className="truncate text-[15px] font-semibold tracking-tight text-fg">
+            {sitename}
           </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-[16px] font-semibold tracking-tight">
-                {sitename}
-              </span>
-              {mockActive ? (
-                <span className="rounded-full border border-[var(--border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)]">
-                  预览数据
-                </span>
-              ) : null}
-            </div>
-          </div>
+          {mockActive ? (
+            <span className="rounded-full bg-[var(--well)] px-2 py-0.5 text-[10px] font-medium text-fg-muted">
+              Demo
+            </span>
+          ) : null}
         </button>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => onOpenPingConfig()}
-            className="orbit-btn relative px-2.5 py-1.5 text-xs"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-[var(--well)] hover:text-fg"
             title="自定义延迟与丢包检测配置"
           >
-            <SlidersHorizontal className="size-3.5 text-[var(--accent)]" />
+            <SlidersHorizontal className="size-3.5" />
             <span className="hidden sm:inline">Ping 配置</span>
             {hasLocalPingOverride ? (
-              <span
-                className="size-1.5 rounded-full bg-[var(--accent)]"
-                title="已应用本地配置预览"
-              />
+              <span className="size-1.5 rounded-full bg-[var(--accent)]" />
             ) : null}
           </button>
 
@@ -64,9 +55,9 @@ export function Header({
             onClick={() => setAppearance(isDark ? "light" : "dark")}
             className="orbit-icon-btn"
             aria-label={isDark ? "切换浅色模式" : "切换深色模式"}
-            title={isDark ? "切换雾白瓷光" : "切换深空微光"}
+            title={isDark ? "浅色模式" : "深色模式"}
           >
-            {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            {isDark ? <Sun className="size-[16px]" /> : <Moon className="size-[16px]" />}
           </button>
 
           <a
@@ -77,7 +68,7 @@ export function Header({
             aria-label="进入 Komari 后台"
             title="进入 Komari 后台"
           >
-            <UserCircle className="size-4" />
+            <UserCircle className="size-[16px]" />
           </a>
         </div>
       </div>

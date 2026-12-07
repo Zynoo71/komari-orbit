@@ -53,15 +53,15 @@ export function evaluateHealthLevel(
 export function healthLevelToHex(level: 0 | 1 | 2 | 3 | 4, isDark: boolean): string {
   switch (level) {
     case 1:
-      return isDark ? "#34d399" : "#059669";
+      return isDark ? "#2dd49f" : "#059669";
     case 2:
-      return isDark ? "#fbbf24" : "#d97706";
+      return isDark ? "#e5c42e" : "#d97706";
     case 3:
-      return isDark ? "#fb923c" : "#ea580c";
+      return isDark ? "#f59e0b" : "#ea580c";
     case 4:
       return isDark ? "#fb7185" : "#e11d48";
     default:
-      return isDark ? "#64748b" : "#94a3b8";
+      return isDark ? "#5a6474" : "#8b95a5";
   }
 }
 

@@ -10,29 +10,33 @@ import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import worldAtlas from "world-atlas/countries-110m.json";
 import {
-  ChevronDown,
-  ChevronUp,
+  ArrowDown,
+  ArrowUp,
   Compass,
   Pause,
   Play,
-  Radar,
   SlidersHorizontal,
 } from "lucide-react";
 import { useApp } from "@/contexts/AppContext";
+import { formatMoney } from "@/lib/billing";
 import { cn } from "@/lib/cn";
+import {
+  formatBytes,
+  formatBytesPerSecond,
+  formatBytesSplit,
+} from "@/lib/format";
 import { resolveNodeGeo } from "@/lib/geo";
 import { healthLevelToHex } from "@/lib/ping-stats";
-import { getRegionEmoji } from "@/lib/region";
 import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
+import { FlagBadge } from "./FlagBadge";
 
 const DEG = Math.PI / 180;
 const ARC_STEPS = 48;
-const TRAIL_SEGMENTS = 8;
+const TRAIL_SEGMENTS = 9;
 
 interface GlobeNodePoint {
   node: DisplayNode;
   coord: [number, number];
-  /** Precomputed unit-sphere coordinates (lon=0 at +z, lat=90 at +y) */
   ux: number;
   uy: number;
   uz: number;
@@ -50,7 +54,6 @@ interface PrecomputedArc {
   healthLevel: 0 | 1 | 2 | 3 | 4;
   phaseOffset: number;
   speed: number;
-  /** Packed [ux, uy, uz, elevFactor] * (ARC_STEPS + 1) */
   samples: Float32Array;
 }
 
@@ -91,14 +94,13 @@ function shortestAngleDelta(from: number, to: number): number {
 }
 
 export function OrbitGlobe({
-  onSelectRegionFilter,
   onOpenPingConfig,
 }: {
-  onSelectRegionFilter?: (regionLabel: string | null) => void;
   onOpenPingConfig: (nodeUuid?: string) => void;
 }) {
   const {
     nodes,
+    overview,
     pingBundles,
     resolvedTheme,
     settings,
@@ -111,7 +113,6 @@ export function OrbitGlobe({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const [collapsed, setCollapsed] = useState(false);
   const [autoRotate, setAutoRotate] = useState(settings.globeAutoRotate);
   const [hoveredHit, setHoveredHit] = useState<ProjectedHit | null>(null);
 
@@ -119,7 +120,6 @@ export function OrbitGlobe({
     setAutoRotate(settings.globeAutoRotate);
   }, [settings.globeAutoRotate]);
 
-  // Precompute unit-sphere node positions once per node/ping update
   const globePoints = useMemo<GlobeNodePoint[]>(() => {
     return nodes.map((node) => {
       const geo = resolveNodeGeo(node);
@@ -138,7 +138,6 @@ export function OrbitGlobe({
     });
   }, [nodes, pingBundles]);
 
-  // Precompute great-circle elevated 3D samples ONCE per ping update (zero per-frame d3 overhead)
   const precomputedArcs = useMemo<PrecomputedArc[]>(() => {
     const list: PrecomputedArc[] = [];
     for (const pt of globePoints) {
@@ -152,7 +151,7 @@ export function OrbitGlobe({
 
         const interp = geoInterpolate(pt.coord, dest);
         const dist = geoDistance(pt.coord, dest);
-        const maxLift = Math.min(0.25, 0.055 + dist * 0.115);
+        const maxLift = Math.min(0.24, 0.055 + dist * 0.11);
 
         const samples = new Float32Array((ARC_STEPS + 1) * 4);
         for (let i = 0; i <= ARC_STEPS; i++) {
@@ -169,7 +168,7 @@ export function OrbitGlobe({
 
         const speed =
           slot.latencyMs !== null
-            ? Math.max(0.18, Math.min(0.46, 0.42 - slot.latencyMs / 850))
+            ? Math.max(0.18, Math.min(0.45, 0.41 - slot.latencyMs / 850))
             : 0.24;
 
         list.push({
@@ -188,7 +187,7 @@ export function OrbitGlobe({
     return list;
   }, [globePoints]);
 
-  // Refs read by the single persistent RAF loop (never tears down canvas on hover/focus)
+  // Persistent Refs for smooth 60/120fps rendering without tearing down canvas
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
 
@@ -207,9 +206,8 @@ export function OrbitGlobe({
   const hoveredUuidRef = useRef<string | null>(hoveredHit?.node.uuid ?? null);
   hoveredUuidRef.current = hoveredHit?.node.uuid ?? null;
 
-  // Physics & rotation refs
   const rotationRef = useRef<[number, number, number]>([-112, -22, 0]);
-  const velocityRef = useRef<[number, number]>([0, 0]); // deg/sec inertial coast
+  const velocityRef = useRef<[number, number]>([0, 0]);
   const targetRotationRef = useRef<[number, number] | null>(null);
   const draggingRef = useRef(false);
   const dragMetaRef = useRef<{
@@ -221,7 +219,6 @@ export function OrbitGlobe({
   } | null>(null);
   const projectedHitsRef = useRef<ProjectedHit[]>([]);
 
-  // Smoothly spin globe toward focused node
   useEffect(() => {
     if (!focusedNodeUuid) {
       targetRotationRef.current = null;
@@ -246,9 +243,8 @@ export function OrbitGlobe({
     );
   }, [globePoints, hoveredHit, focusedNodeUuid]);
 
-  // Persistent 60/120fps HiDPI Canvas loop — mounts ONCE while expanded
   useEffect(() => {
-    if (collapsed || !settings.showGlobe) return;
+    if (!settings.showGlobe) return;
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
@@ -258,19 +254,16 @@ export function OrbitGlobe({
 
     let rafId = 0;
     let width = 360;
-    let height = 300;
+    let height = 320;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    // Reusable single d3 projection for continents + graticule
     const mapProjection = geoOrthographic().clipAngle(90).precision(0.45);
     const mapPath = geoPath(mapProjection, ctx);
 
-    // Reusable typed buffers for projected arc points (zero GC per frame)
     const arcX = new Float32Array(ARC_STEPS + 1);
     const arcY = new Float32Array(ARC_STEPS + 1);
     const arcZ = new Float32Array(ARC_STEPS + 1);
 
-    // Cached gradients rebuilt only on resize or theme change
     let cachedGradKey = "";
     let haloGrad: CanvasGradient | null = null;
     let sphereGrad: CanvasGradient | null = null;
@@ -281,49 +274,50 @@ export function OrbitGlobe({
       if (key === cachedGradKey) return;
       cachedGradKey = key;
 
-      haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.86, cx, cy, radius * 1.24);
+      haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.28);
       if (dark) {
-        haloGrad.addColorStop(0, "rgba(56, 189, 248, 0.17)");
-        haloGrad.addColorStop(0.55, "rgba(56, 189, 248, 0.045)");
-        haloGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+        haloGrad.addColorStop(0, "rgba(45, 212, 159, 0.12)");
+        haloGrad.addColorStop(0.5, "rgba(148, 163, 184, 0.035)");
+        haloGrad.addColorStop(1, "rgba(45, 212, 159, 0)");
       } else {
-        haloGrad.addColorStop(0, "rgba(2, 132, 199, 0.12)");
-        haloGrad.addColorStop(0.6, "rgba(2, 132, 199, 0.03)");
-        haloGrad.addColorStop(1, "rgba(2, 132, 199, 0)");
+        haloGrad.addColorStop(0, "rgba(15, 118, 110, 0.09)");
+        haloGrad.addColorStop(0.55, "rgba(15, 23, 42, 0.02)");
+        haloGrad.addColorStop(1, "rgba(15, 118, 110, 0)");
       }
 
+      // Refined obsidian / porcelain glass sphere (never garish blue)
       sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.34,
+        cx - radius * 0.36,
         cy - radius * 0.34,
-        radius * 0.08,
+        radius * 0.06,
         cx,
         cy,
         radius
       );
       if (dark) {
-        sphereGrad.addColorStop(0, "rgba(32, 52, 79, 0.58)");
-        sphereGrad.addColorStop(0.65, "rgba(13, 22, 36, 0.78)");
-        sphereGrad.addColorStop(1, "rgba(8, 14, 24, 0.92)");
+        sphereGrad.addColorStop(0, "rgba(38, 45, 58, 0.56)");
+        sphereGrad.addColorStop(0.62, "rgba(15, 19, 27, 0.82)");
+        sphereGrad.addColorStop(1, "rgba(8, 10, 15, 0.96)");
       } else {
-        sphereGrad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
-        sphereGrad.addColorStop(0.68, "rgba(235, 243, 252, 0.92)");
-        sphereGrad.addColorStop(1, "rgba(213, 228, 244, 0.88)");
+        sphereGrad.addColorStop(0, "rgba(255, 255, 255, 0.98)");
+        sphereGrad.addColorStop(0.68, "rgba(241, 245, 249, 0.94)");
+        sphereGrad.addColorStop(1, "rgba(222, 230, 240, 0.9)");
       }
 
       rimGrad = ctx.createRadialGradient(cx, cy, radius * 0.82, cx, cy, radius);
       if (dark) {
-        rimGrad.addColorStop(0, "rgba(56, 189, 248, 0)");
-        rimGrad.addColorStop(1, "rgba(125, 211, 252, 0.24)");
+        rimGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+        rimGrad.addColorStop(1, "rgba(203, 213, 225, 0.16)");
       } else {
-        rimGrad.addColorStop(0, "rgba(2, 132, 199, 0)");
-        rimGrad.addColorStop(1, "rgba(2, 132, 199, 0.14)");
+        rimGrad.addColorStop(0, "rgba(15, 23, 42, 0)");
+        rimGrad.addColorStop(1, "rgba(15, 23, 42, 0.08)");
       }
     };
 
     const resize = () => {
       const rect = container.getBoundingClientRect();
       const nextW = Math.max(260, Math.floor(rect.width));
-      const nextH = Math.max(250, Math.floor(rect.height));
+      const nextH = Math.max(260, Math.floor(rect.height));
       const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
       if (nextW === width && nextH === height && nextDpr === dpr && canvas.width > 0) {
         return;
@@ -354,7 +348,6 @@ export function OrbitGlobe({
       const arcs = arcsRef.current;
       const focusId = hoveredUuidRef.current ?? focusedUuidRef.current;
 
-      // Frame-rate-independent rotation kinematics
       if (!draggingRef.current) {
         const target = targetRotationRef.current;
         if (target) {
@@ -375,9 +368,8 @@ export function OrbitGlobe({
           } else {
             velocityRef.current = [0, 0];
             if (autoRotateRef.current && !hoveredUuidRef.current) {
-              // Gentle 7.5 deg/sec continuous spin
               rotationRef.current = [
-                (rotationRef.current[0] - 7.5 * dt) % 360,
+                (rotationRef.current[0] - 7.0 * dt) % 360,
                 rotationRef.current[1],
                 0,
               ];
@@ -394,7 +386,6 @@ export function OrbitGlobe({
       const rot = rotationRef.current;
       mapProjection.translate([cx, cy]).scale(radius).rotate(rot);
 
-      // Compute rotation matrix scalars ONCE for the entire frame
       const rLon = rot[0] * DEG;
       const rLat = rot[1] * DEG;
       const cosLon = Math.cos(rLon);
@@ -406,15 +397,15 @@ export function OrbitGlobe({
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Atmospheric halo
+      // 1. Subtle halo
       if (haloGrad) {
         ctx.beginPath();
-        ctx.arc(cx, cy, radius * 1.24, 0, Math.PI * 2);
+        ctx.arc(cx, cy, radius * 1.28, 0, Math.PI * 2);
         ctx.fillStyle = haloGrad;
         ctx.fill();
       }
 
-      // 2. Luminous glass sphere
+      // 2. Sphere base
       if (sphereGrad) {
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -422,29 +413,29 @@ export function OrbitGlobe({
         ctx.fill();
       }
 
-      // 3. Subtle graticule
+      // 3. Hairline silver graticule
       ctx.beginPath();
       mapPath(graticule);
       ctx.strokeStyle = dark
-        ? "rgba(148, 186, 224, 0.08)"
-        : "rgba(15, 23, 42, 0.06)";
-      ctx.lineWidth = 0.65;
+        ? "rgba(255, 255, 255, 0.045)"
+        : "rgba(15, 23, 42, 0.05)";
+      ctx.lineWidth = 0.6;
       ctx.stroke();
 
-      // 4. Vector continents
+      // 4. Refined low-saturation vector continents
       ctx.beginPath();
       mapPath(countriesFeature);
       ctx.fillStyle = dark
-        ? "rgba(56, 189, 248, 0.11)"
-        : "rgba(14, 116, 144, 0.1)";
+        ? "rgba(226, 232, 240, 0.075)"
+        : "rgba(15, 23, 42, 0.075)";
       ctx.fill();
       ctx.strokeStyle = dark
-        ? "rgba(125, 211, 252, 0.3)"
-        : "rgba(2, 132, 199, 0.26)";
-      ctx.lineWidth = 0.75;
+        ? "rgba(203, 213, 225, 0.24)"
+        : "rgba(15, 23, 42, 0.2)";
+      ctx.lineWidth = 0.7;
       ctx.stroke();
 
-      // 5. Fresnel rim glow
+      // 5. Specular rim edge
       if (rimGrad) {
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -452,12 +443,12 @@ export function OrbitGlobe({
         ctx.fill();
       }
       ctx.strokeStyle = dark
-        ? "rgba(125, 211, 252, 0.34)"
-        : "rgba(2, 132, 199, 0.22)";
-      ctx.lineWidth = 1;
+        ? "rgba(255, 255, 255, 0.14)"
+        : "rgba(15, 23, 42, 0.14)";
+      ctx.lineWidth = 0.9;
       ctx.stroke();
 
-      // 6. Fast 3D projected elevated Ping arcs + continuous comet pulse
+      // 6. Elevated great-circle Ping arcs with smooth comet trail
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
@@ -466,7 +457,6 @@ export function OrbitGlobe({
         const isFocusedArc = !focusId || arc.nodeUuid === focusId;
         const samples = arc.samples;
 
-        // Project all ARC_STEPS+1 points with pure scalar multiply-add (0 allocations)
         let anyVisible = false;
         for (let i = 0; i <= ARC_STEPS; i++) {
           const base = i * 4;
@@ -475,7 +465,6 @@ export function OrbitGlobe({
           const uz = samples[base + 2];
           const elev = samples[base + 3];
 
-          // Rotate around Y by rLon, then tilt around X by rLat
           const x1 = ux * cosLon + uz * sinLon;
           const z1 = -ux * sinLon + uz * cosLon;
           const y2 = uy * cosLat + z1 * sinLat;
@@ -492,7 +481,6 @@ export function OrbitGlobe({
 
         const arcColor = healthLevelToHex(arc.healthLevel, dark);
 
-        // Draw smooth elevated arc curve
         ctx.beginPath();
         let drawing = false;
         for (let i = 0; i <= ARC_STEPS; i++) {
@@ -509,20 +497,15 @@ export function OrbitGlobe({
         }
 
         ctx.strokeStyle = arcColor;
-        ctx.globalAlpha = isFocusedArc ? (focusId ? 0.78 : 0.36) : 0.08;
-        ctx.lineWidth = isFocusedArc && focusId ? 1.65 : 1.05;
-        if (arc.lossPercent >= 5) {
-          ctx.setLineDash([4, 4]);
-        }
+        ctx.globalAlpha = isFocusedArc ? (focusId ? 0.72 : 0.32) : 0.06;
+        ctx.lineWidth = isFocusedArc && focusId ? 1.55 : 1.0;
+        if (arc.lossPercent >= 5) ctx.setLineDash([4, 4]);
         ctx.stroke();
-        if (arc.lossPercent >= 5) {
-          ctx.setLineDash([]);
-        }
+        if (arc.lossPercent >= 5) ctx.setLineDash([]);
 
-        // Sub-pixel continuous comet trail & luminous head
         if (isFocusedArc) {
           const headProgress = (t * arc.speed + arc.phaseOffset) % 1;
-          const trailSpan = 0.16;
+          const trailSpan = 0.18;
 
           const sampleAt = (u: number): [number, number, number] => {
             const clamped = u < 0 ? 0 : u > 1 ? 1 : u;
@@ -537,7 +520,6 @@ export function OrbitGlobe({
             ];
           };
 
-          // Smooth fading comet tail
           for (let seg = 0; seg < TRAIL_SEGMENTS; seg++) {
             const u0 = headProgress - ((seg + 1) / TRAIL_SEGMENTS) * trailSpan;
             const u1 = headProgress - (seg / TRAIL_SEGMENTS) * trailSpan;
@@ -552,33 +534,31 @@ export function OrbitGlobe({
             ctx.lineTo(x1, y1);
             ctx.strokeStyle = arcColor;
             ctx.globalAlpha = fade * fade * (focusId ? 0.92 : 0.65);
-            ctx.lineWidth = (focusId ? 2.6 : 1.9) * (0.35 + 0.65 * fade);
+            ctx.lineWidth = (focusId ? 2.5 : 1.8) * (0.3 + 0.7 * fade);
             ctx.stroke();
           }
 
-          // Luminous packet head
           const [hx, hy, hz] = sampleAt(headProgress);
           if (hz > -0.02) {
             ctx.beginPath();
-            ctx.arc(hx, hy, focusId ? 5.2 : 3.6, 0, Math.PI * 2);
+            ctx.arc(hx, hy, focusId ? 5.0 : 3.4, 0, Math.PI * 2);
             ctx.fillStyle = arcColor;
-            ctx.globalAlpha = focusId ? 0.3 : 0.2;
+            ctx.globalAlpha = focusId ? 0.28 : 0.18;
             ctx.fill();
 
             ctx.beginPath();
-            ctx.arc(hx, hy, focusId ? 2.1 : 1.5, 0, Math.PI * 2);
+            ctx.arc(hx, hy, focusId ? 2.0 : 1.4, 0, Math.PI * 2);
             ctx.fillStyle = dark ? "#ffffff" : arcColor;
-            ctx.globalAlpha = focusId ? 0.98 : 0.84;
+            ctx.globalAlpha = focusId ? 0.98 : 0.85;
             ctx.fill();
           }
 
-          // Destination endpoint dot + inline pill when focused
           if (focusId && arcZ[ARC_STEPS] > 0.01) {
             const dx = arcX[ARC_STEPS];
             const dy = arcY[ARC_STEPS];
 
             ctx.beginPath();
-            ctx.arc(dx, dy, 2.8, 0, Math.PI * 2);
+            ctx.arc(dx, dy, 2.6, 0, Math.PI * 2);
             ctx.fillStyle = arcColor;
             ctx.globalAlpha = 0.95;
             ctx.fill();
@@ -586,29 +566,31 @@ export function OrbitGlobe({
             const badge = `${arc.label} ${
               arc.latencyMs !== null ? `${Math.round(arc.latencyMs)}ms` : "-"
             }`;
-            ctx.font = '500 10px "Inter", system-ui, sans-serif';
+            ctx.font = '500 10px "Inter", -apple-system, sans-serif';
             const tw = ctx.measureText(badge).width;
             const bx = dx + 7;
             const by = dy - 9;
 
             ctx.globalAlpha = 0.92;
             ctx.fillStyle = dark
-              ? "rgba(8, 12, 18, 0.88)"
-              : "rgba(255, 255, 255, 0.94)";
-            ctx.strokeStyle = arcColor;
-            ctx.lineWidth = 0.85;
+              ? "rgba(10, 13, 18, 0.9)"
+              : "rgba(255, 255, 255, 0.95)";
+            ctx.strokeStyle = dark
+              ? "rgba(255, 255, 255, 0.16)"
+              : "rgba(15, 23, 42, 0.14)";
+            ctx.lineWidth = 0.8;
             ctx.beginPath();
             ctx.roundRect(bx, by, tw + 10, 17, 5);
             ctx.fill();
             ctx.stroke();
 
-            ctx.fillStyle = dark ? "#eef4fb" : "#0f172a";
+            ctx.fillStyle = dark ? "#f3f5f8" : "#11161d";
             ctx.fillText(badge, bx + 5, by + 11.5);
           }
         }
       }
 
-      // 7. Server node beacons (also fast 3D projected)
+      // 7. Server beacons
       ctx.globalAlpha = 1;
       const hits: ProjectedHit[] = [];
 
@@ -638,25 +620,25 @@ export function OrbitGlobe({
               ? "#fb7185"
               : "#e11d48"
             : dark
-              ? "#38bdf8"
-              : "#0284c7";
+              ? "#2dd49f"
+              : "#059669";
 
         const pulse = (Math.sin(t * 2.2 + pt.phase) + 1) * 0.5;
 
         ctx.beginPath();
-        ctx.arc(x, y, isFocused ? 9 + pulse * 3.8 : 5.2 + pulse * 2.2, 0, Math.PI * 2);
+        ctx.arc(x, y, isFocused ? 9 + pulse * 3.6 : 5 + pulse * 2.2, 0, Math.PI * 2);
         ctx.fillStyle = dotColor;
         ctx.globalAlpha = isFocused ? 0.28 : 0.14;
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(x, y, isFocused ? 4.2 : 3.0, 0, Math.PI * 2);
+        ctx.arc(x, y, isFocused ? 4.0 : 2.9, 0, Math.PI * 2);
         ctx.fillStyle = dotColor;
         ctx.globalAlpha = 0.96;
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(x, y, isFocused ? 1.8 : 1.2, 0, Math.PI * 2);
+        ctx.arc(x, y, isFocused ? 1.6 : 1.1, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
         ctx.globalAlpha = 0.92;
         ctx.fill();
@@ -672,7 +654,7 @@ export function OrbitGlobe({
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [collapsed, settings.showGlobe]);
+  }, [settings.showGlobe]);
 
   if (!settings.showGlobe) return null;
 
@@ -723,7 +705,6 @@ export function OrbitGlobe({
         0,
       ];
 
-      // Low-pass filtered angular velocity for smooth inertial glide on release
       const vx = Math.max(-220, Math.min(220, dLon / dt));
       const vy = Math.max(-160, Math.min(160, dLat / dt));
       velocityRef.current = [
@@ -738,9 +719,7 @@ export function OrbitGlobe({
     }
 
     const hit = findNearestHit(e.clientX, e.clientY);
-    setHoveredHit((prev) =>
-      prev?.node.uuid === hit?.node.uuid ? prev : hit
-    );
+    setHoveredHit((prev) => (prev?.node.uuid === hit?.node.uuid ? prev : hit));
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -752,9 +731,7 @@ export function OrbitGlobe({
       velocityRef.current = [0, 0];
       const hit = findNearestHit(e.clientX, e.clientY);
       if (hit) {
-        setFocusedNodeUuid(
-          focusedNodeUuid === hit.node.uuid ? null : hit.node.uuid
-        );
+        setFocusedNodeUuid(focusedNodeUuid === hit.node.uuid ? null : hit.node.uuid);
       } else {
         setFocusedNodeUuid(null);
       }
@@ -765,256 +742,237 @@ export function OrbitGlobe({
     setFocusedNodeUuid(null);
     velocityRef.current = [0, 0];
     targetRotationRef.current = [-112, -22];
-    onSelectRegionFilter?.(null);
   };
 
+  const traffic = formatBytesSplit(overview.trafficTotal);
+
   return (
-    <section className="orbit-glass overflow-hidden rounded-2xl">
-      {/* Compact Header Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5 sm:px-5">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
-            <Radar className="size-4" />
-          </span>
-          <div>
-            <h2 className="text-sm font-semibold leading-tight">
-              全球轨道拓扑 · Ping 飞线
-            </h2>
-            <p className="text-[11px] text-fg-muted">
-              拖拽旋转（带惯性）· 点击节点聚焦该机延迟链路（最多 3 条/机）
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <div className="hidden items-center gap-2.5 pr-2 text-[11px] text-fg-muted md:flex">
-            <span className="inline-flex items-center gap-1">
-              <i className="health-bg-1 size-2 rounded-full" /> 极佳
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <i className="health-bg-2 size-2 rounded-full" /> 良好
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <i className="health-bg-3 size-2 rounded-full" /> 偏高
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <i className="health-bg-4 size-2 rounded-full" /> 拥堵/丢包
-            </span>
+    <section className="orbit-glass relative overflow-hidden rounded-3xl">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+        {/* Left: Seamless Floating Luminous Vector Globe */}
+        <div
+          ref={containerRef}
+          className="relative h-[290px] w-full select-none sm:h-[340px]"
+        >
+          {/* Minimal floating status tag */}
+          <div className="pointer-events-none absolute left-5 top-4 z-10 flex items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle uppercase">
+            <span className="size-1.5 rounded-full bg-ok" />
+            <span>Global Orbit · {precomputedArcs.length} Links</span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setAutoRotate((v) => !v)}
-            className="orbit-icon-btn"
-            title={autoRotate ? "暂停自转" : "恢复自转"}
-            aria-label={autoRotate ? "暂停自转" : "恢复自转"}
-          >
-            {autoRotate ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-          </button>
+          {/* Minimal floating controls */}
+          <div className="absolute right-4 top-3.5 z-10 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setAutoRotate((v) => !v)}
+              className="orbit-icon-btn"
+              title={autoRotate ? "暂停自转" : "恢复自转"}
+              aria-label={autoRotate ? "暂停自转" : "恢复自转"}
+            >
+              {autoRotate ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={resetView}
+              className="orbit-icon-btn"
+              title="重置视角"
+              aria-label="重置视角"
+            >
+              <Compass className="size-3.5" />
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={resetView}
-            className="orbit-icon-btn"
-            title="重置视角"
-            aria-label="重置视角"
-          >
-            <Compass className="size-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            className="orbit-icon-btn"
-            title={collapsed ? "展开地球" : "收起地球"}
-            aria-label={collapsed ? "展开地球" : "收起地球"}
-          >
-            {collapsed ? (
-              <ChevronDown className="size-4" />
-            ) : (
-              <ChevronUp className="size-4" />
+          <canvas
+            ref={canvasRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerLeave={() => {
+              draggingRef.current = false;
+              setHoveredHit(null);
+            }}
+            className={cn(
+              "block h-full w-full touch-none",
+              hoveredHit ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
             )}
-          </button>
-        </div>
-      </div>
+          />
 
-      {!collapsed ? (
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(280px,0.65fr)]">
-          {/* Left: Vector Luminous Globe Canvas */}
-          <div
-            ref={containerRef}
-            className="relative h-[270px] w-full select-none sm:h-[320px]"
-          >
-            <canvas
-              ref={canvasRef}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerLeave={() => {
-                draggingRef.current = false;
-                setHoveredHit(null);
-              }}
-              className={cn(
-                "block h-full w-full touch-none",
-                hoveredHit ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
-              )}
-            />
-
-            {hoveredHit ? (
-              <div
-                className="pointer-events-none absolute z-10 rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-3 py-2 text-xs shadow-xl backdrop-blur-md"
-                style={{
-                  left: Math.min(Math.max(12, hoveredHit.x + 14), 260),
-                  top: Math.max(12, hoveredHit.y - 24),
-                }}
-              >
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <span>{getRegionEmoji(hoveredHit.node.region)}</span>
-                  <span>{hoveredHit.node.name}</span>
-                  <span className="text-[11px] font-normal text-fg-muted">
-                    · {hoveredHit.cityLabel}
-                  </span>
-                </div>
-                {hoveredHit.slots.length > 0 ? (
-                  <div className="mt-1 space-y-0.5 text-[11px] tabular-nums">
-                    {hoveredHit.slots.map((s) => (
-                      <div key={s.taskId} className="flex items-center justify-between gap-4">
-                        <span className="text-fg-muted">
-                          → {s.label} ({s.targetLabel})
-                        </span>
-                        <span className={`font-medium health-text-${s.healthLevel}`}>
-                          {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"} ·{" "}
-                          {s.lossPercent.toFixed(1)}%
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mt-1 text-[11px] text-fg-muted">暂无延迟检测数据</p>
-                )}
-              </div>
-            ) : null}
-          </div>
-
-          {/* Right: Live Ping Arc Telemetry Inspector */}
-          <div className="flex flex-col justify-between border-t border-[var(--border)] p-4 lg:border-l lg:border-t-0">
-            {activePoint ? (
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-base">{getRegionEmoji(activePoint.node.region)}</span>
-                      <button
-                        type="button"
-                        onClick={() => goInstance(activePoint.node.uuid)}
-                        className="truncate text-sm font-semibold hover:text-[var(--accent)]"
-                      >
-                        {activePoint.node.name}
-                      </button>
-                    </div>
-                    <p className="mt-0.5 text-xs text-fg-muted">
-                      节点坐标：{activePoint.cityLabel} ·{" "}
-                      {focusedNodeUuid === activePoint.node.uuid
-                        ? "已锁定聚焦"
-                        : "悬浮卡片可实时切换"}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenPingConfig(activePoint.node.uuid)}
-                    className="orbit-btn px-2.5 py-1 text-xs"
-                    title="配置该节点的 Ping 检测项"
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                    配置
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {activePoint.slots.length > 0 ? (
-                    activePoint.slots.map((slot) => (
-                      <div
-                        key={slot.taskId}
-                        className="orbit-subpanel rounded-xl px-3 py-2"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <span
-                              className="size-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: slot.color }}
-                            />
-                            <span className="truncate font-medium">{slot.label}</span>
-                            <span className="truncate text-[11px] text-fg-subtle">
-                              → {slot.targetLabel}
-                            </span>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2 tabular-nums">
-                            <span className={`font-semibold health-text-${slot.healthLevel}`}>
-                              {slot.latencyMs !== null ? `${Math.round(slot.latencyMs)} ms` : "-"}
-                            </span>
-                            <span className="text-[11px] text-fg-muted">
-                              丢包 {slot.lossPercent.toFixed(1)}%
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="mt-1.5 grid grid-cols-18 gap-0.5">
-                          {slot.bars.map((bar) => (
-                            <span
-                              key={bar.key}
-                              className={cn(
-                                "h-1.5 rounded-[1px]",
-                                `health-bg-${bar.level}`
-                              )}
-                              title={
-                                bar.latency !== null
-                                  ? `${bar.latency.toFixed(0)}ms · 丢包 ${(bar.loss ?? 0).toFixed(1)}%`
-                                  : "无采样"
-                              }
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="orbit-subpanel rounded-xl px-3 py-5 text-center text-xs text-fg-muted">
-                      该节点暂无绑定的 Ping 监控任务
-                    </div>
+          {/* Subtle bottom-left jump pills */}
+          <div className="absolute bottom-3.5 left-4 right-4 z-10 flex flex-wrap items-center gap-1.5">
+            {globePoints.slice(0, 7).map((pt) => {
+              const selected = focusedNodeUuid === pt.node.uuid;
+              return (
+                <button
+                  key={pt.node.uuid}
+                  type="button"
+                  onClick={() => setFocusedNodeUuid(selected ? null : pt.node.uuid)}
+                  className={cn(
+                    "rounded-full px-2.5 py-0.5 text-[11px] transition-colors backdrop-blur-md",
+                    selected
+                      ? "bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_40%,transparent)]"
+                      : "bg-[var(--well)] text-fg-muted hover:text-fg"
                   )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-1 items-center justify-center text-xs text-fg-muted">
-                等待节点坐标同步...
-              </div>
-            )}
+                >
+                  {pt.cityLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[var(--border)] pt-3">
-              {globePoints.slice(0, 8).map((pt) => {
-                const selected = focusedNodeUuid === pt.node.uuid;
-                return (
-                  <button
-                    key={pt.node.uuid}
-                    type="button"
-                    onClick={() =>
-                      setFocusedNodeUuid(selected ? null : pt.node.uuid)
-                    }
+        {/* Right: Editorial Cluster Overview + Active Node Ping Arc HUD */}
+        <div className="flex flex-col justify-between border-t border-[var(--border)] p-5 sm:p-6 lg:border-l lg:border-t-0">
+          {/* Top: 2x2 Clean Editorial Metrics */}
+          {settings.showStatsBar ? (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-5">
+              <div>
+                <div className="text-xs text-fg-muted">在线节点</div>
+                <div className="mt-1 flex items-baseline gap-1.5">
+                  <span
                     className={cn(
-                      "rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                      selected
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                        : "border-[var(--border)] bg-[var(--surface-subtle)] text-fg-muted hover:text-fg"
+                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]",
+                      !overview.liveReady && overview.online === 0
+                        ? "text-info text-lg sm:text-xl"
+                        : "text-ok"
                     )}
                   >
-                    {getRegionEmoji(pt.node.region)} {pt.cityLabel}
-                  </button>
-                );
-              })}
+                    {!overview.liveReady && overview.online === 0
+                      ? "同步中"
+                      : overview.online}
+                  </span>
+                  <span className="text-xs text-fg-subtle tabular-nums">
+                    / {overview.total}
+                  </span>
+                </div>
+                <div className="mt-1 text-[11.5px] text-fg-muted">
+                  {!overview.liveReady && overview.syncing > 0
+                    ? "正在建立实时连接"
+                    : overview.offline > 0
+                      ? `${overview.offline} 台离线`
+                      : "全部运行正常"}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-fg-muted">实时带宽</div>
+                <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[26px]">
+                  {formatBytesPerSecond(overview.speedUp + overview.speedDown)}
+                </div>
+                <div className="mt-1 flex items-center gap-2.5 text-[11.5px] tabular-nums">
+                  <span className="inline-flex items-center gap-0.5 text-ok">
+                    <ArrowUp className="size-3" />
+                    {formatBytesPerSecond(overview.speedUp)}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-info">
+                    <ArrowDown className="size-3" />
+                    {formatBytesPerSecond(overview.speedDown)}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-fg-muted">累计流量</div>
+                <div className="mt-1 flex items-baseline gap-1">
+                  <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[26px]">
+                    {traffic.value}
+                  </span>
+                  <span className="text-xs text-fg-subtle">{traffic.unit}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2.5 text-[11.5px] text-fg-muted tabular-nums">
+                  <span>↑ {formatBytes(overview.trafficUp)}</span>
+                  <span>↓ {formatBytes(overview.trafficDown)}</span>
+                </div>
+              </div>
+
+              {settings.showAssets ? (
+                <div>
+                  <div className="text-xs text-fg-muted">节点资产</div>
+                  <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[26px]">
+                    {formatMoney(overview.totalValue, overview.currency)}
+                  </div>
+                  <div className="mt-1 truncate text-[11.5px] text-fg-muted tabular-nums">
+                    剩余 {formatMoney(overview.remainingValue, overview.currency)} · 月均{" "}
+                    {formatMoney(overview.monthlyEquivalent, overview.currency)}
+                  </div>
+                </div>
+              ) : null}
             </div>
-          </div>
+          ) : null}
+
+          {/* Bottom: Focused Node Live Ping Arc Summary */}
+          {activePoint ? (
+            <div className="mt-5 border-t border-[var(--border)] pt-4">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FlagBadge region={activePoint.node.region} />
+                  <button
+                    type="button"
+                    onClick={() => goInstance(activePoint.node.uuid)}
+                    className="truncate text-[13px] font-semibold text-fg hover:text-[var(--accent)]"
+                  >
+                    {activePoint.node.name}
+                  </button>
+                  <span className="text-[11px] text-fg-subtle">
+                    · {activePoint.cityLabel}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenPingConfig(activePoint.node.uuid)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] text-fg-muted transition-colors hover:bg-[var(--well)] hover:text-fg"
+                >
+                  <SlidersHorizontal className="size-3" />
+                  自定义
+                </button>
+              </div>
+
+              {activePoint.slots.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {activePoint.slots.map((slot) => (
+                    <div
+                      key={slot.taskId}
+                      className="orbit-well rounded-xl px-3 py-2"
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[11px] text-fg-muted">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <i
+                            className="size-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: slot.color }}
+                          />
+                          <span className="truncate">{slot.label}</span>
+                        </span>
+                        <span className="shrink-0 text-[10.5px] text-fg-subtle">
+                          {slot.targetLabel}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-baseline justify-between gap-1 tabular-nums">
+                        <span
+                          className={cn(
+                            "text-[15px] font-semibold tracking-tight",
+                            `health-text-${slot.healthLevel}`
+                          )}
+                        >
+                          {slot.latencyMs !== null
+                            ? `${Math.round(slot.latencyMs)} ms`
+                            : "-"}
+                        </span>
+                        <span className="text-[11px] text-fg-muted">
+                          {slot.lossPercent.toFixed(1)}%
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="orbit-well rounded-xl px-3 py-2.5 text-center text-xs text-fg-subtle">
+                  该节点暂无绑定的 Ping 监控任务
+                </div>
+              )}
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
     </section>
   );
 }

@@ -22,7 +22,7 @@ function Shell() {
     <div className="flex min-h-screen flex-col">
       <Header onOpenPingConfig={openPingConfig} />
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pt-4 sm:px-6 lg:px-8">
         {route.name === "instance" ? (
           <InstancePage uuid={route.uuid} onOpenPingConfig={openPingConfig} />
         ) : (
