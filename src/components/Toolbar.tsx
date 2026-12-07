@@ -35,20 +35,20 @@ export function Toolbar({
   totalMatched: number;
 }) {
   return (
-    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-      {/* Left: Group Pills */}
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+      {/* Left: Minimal text tabs */}
+      <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           onClick={() => onSelectGroup("ALL")}
           className={cn(
-            "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+            "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
             selectedGroup === "ALL"
-              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-              : "border-[var(--border)] bg-[var(--surface)] text-fg-muted hover:text-fg"
+              ? "bg-[var(--well)] text-fg"
+              : "text-fg-muted hover:text-fg"
           )}
         >
-          全部节点 ({totalMatched})
+          全部 <span className="ml-0.5 text-fg-subtle tabular-nums">{totalMatched}</span>
         </button>
 
         {groups.map((group) => (
@@ -57,10 +57,10 @@ export function Toolbar({
             type="button"
             onClick={() => onSelectGroup(group)}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
               selectedGroup === group
-                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                : "border-[var(--border)] bg-[var(--surface)] text-fg-muted hover:text-fg"
+                ? "bg-[var(--well)] text-fg"
+                : "text-fg-muted hover:text-fg"
             )}
           >
             {group}
@@ -68,16 +68,16 @@ export function Toolbar({
         ))}
       </div>
 
-      {/* Right: Search + Status Filter + Sort */}
+      {/* Right: Sleek search + status + sort */}
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative flex min-w-[170px] flex-1 items-center sm:w-48 sm:flex-initial">
+        <label className="relative flex min-w-[160px] flex-1 items-center sm:w-44 sm:flex-initial">
           <Search className="pointer-events-none absolute left-2.5 size-3.5 text-fg-subtle" />
           <input
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="搜索节点 / 地区 / 标签"
-            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1.5 pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle focus:border-[var(--accent)] focus:outline-none"
+            placeholder="筛选节点..."
+            className="w-full rounded-lg bg-[var(--well)] py-1.5 pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle transition-colors focus:bg-[var(--surface-hover)] focus:outline-none focus:ring-1 focus:ring-[var(--border-hover)]"
           />
           {search ? (
             <button
@@ -91,7 +91,7 @@ export function Toolbar({
           ) : null}
         </label>
 
-        <div className="flex items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs">
+        <div className="flex items-center rounded-lg bg-[var(--well)] p-0.5 text-xs">
           {(
             [
               ["all", "全部"],
@@ -104,9 +104,9 @@ export function Toolbar({
               type="button"
               onClick={() => onStatusFilterChange(val)}
               className={cn(
-                "rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors",
+                "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
                 statusFilter === val
-                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                  ? "bg-[var(--surface-strong)] text-fg shadow-xs"
                   : "text-fg-muted hover:text-fg"
               )}
             >
@@ -115,16 +115,16 @@ export function Toolbar({
           ))}
         </div>
 
-        <label className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-fg-muted">
-          <ArrowUpDown className="size-3.5 text-fg-subtle" />
+        <label className="flex items-center gap-1.5 rounded-lg bg-[var(--well)] px-2.5 py-1.5 text-xs text-fg-muted">
+          <ArrowUpDown className="size-3 text-fg-subtle" />
           <select
             value={sortBy}
             onChange={(e) => onSortChange(e.target.value as SortKey)}
             className="bg-transparent text-xs text-fg focus:outline-none"
           >
-            <option value="default">默认权重</option>
-            <option value="latency">平均延迟</option>
-            <option value="cpu">CPU 占用</option>
+            <option value="default">默认排序</option>
+            <option value="latency">延迟最低</option>
+            <option value="cpu">CPU 最高</option>
             <option value="traffic">流量占比</option>
             <option value="speed">实时带宽</option>
             <option value="expire">即将到期</option>
