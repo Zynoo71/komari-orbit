@@ -21,9 +21,9 @@ export const SLOT_PALETTE = [
 ] as const;
 
 export const DEFAULT_THRESHOLDS: PingThresholds = {
-  latencyGood: 70,
-  latencyWarn: 150,
-  latencyHigh: 240,
+  latencyGood: 150,
+  latencyWarn: 250,
+  latencyHigh: 350,
   lossGood: 1,
   lossWarn: 5,
 };
