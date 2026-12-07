@@ -1,5 +1,13 @@
-import { ArrowUpDown, Search, X } from "lucide-react";
+import {
+  ArrowUpDown,
+  Grid3X3,
+  LayoutGrid,
+  Rows3,
+  Search,
+  X,
+} from "lucide-react";
 import { cn } from "@/lib/cn";
+import type { CardLayout } from "@/types/komari";
 
 export type SortKey =
   | "default"
@@ -11,6 +19,16 @@ export type SortKey =
 
 export type StatusFilter = "all" | "online" | "offline";
 
+const LAYOUT_OPTIONS: Array<{
+  value: CardLayout;
+  label: string;
+  icon: typeof LayoutGrid;
+}> = [
+  { value: "standard", label: "标准卡片 (3 列)", icon: LayoutGrid },
+  { value: "compact", label: "紧凑卡片 (4 列)", icon: Grid3X3 },
+  { value: "list", label: "极简列表", icon: Rows3 },
+];
+
 export function Toolbar({
   groups,
   selectedGroup,
@@ -21,6 +39,8 @@ export function Toolbar({
   onStatusFilterChange,
   sortBy,
   onSortChange,
+  cardLayout,
+  onCardLayoutChange,
   totalMatched,
 }: {
   groups: string[];
@@ -32,6 +52,8 @@ export function Toolbar({
   onStatusFilterChange: (value: StatusFilter) => void;
   sortBy: SortKey;
   onSortChange: (value: SortKey) => void;
+  cardLayout: CardLayout;
+  onCardLayoutChange: (value: CardLayout) => void;
   totalMatched: number;
 }) {
   return (
@@ -68,9 +90,9 @@ export function Toolbar({
         ))}
       </div>
 
-      {/* Right: Sleek search + status + sort */}
+      {/* Right: Search + Status + Sort + Card Layout Size Switcher */}
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative flex min-w-[160px] flex-1 items-center sm:w-44 sm:flex-initial">
+        <label className="relative flex min-w-[150px] flex-1 items-center sm:w-44 sm:flex-initial">
           <Search className="pointer-events-none absolute left-2.5 size-3.5 text-fg-subtle" />
           <input
             type="text"
@@ -130,6 +152,35 @@ export function Toolbar({
             <option value="expire">即将到期</option>
           </select>
         </label>
+
+        {/* Card Layout Size Switcher */}
+        <div
+          className="flex items-center rounded-lg bg-[var(--well)] p-0.5"
+          role="group"
+          aria-label="卡片排布尺寸"
+        >
+          {LAYOUT_OPTIONS.map(({ value, label, icon: Icon }) => {
+            const active = cardLayout === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                onClick={() => onCardLayoutChange(value)}
+                title={label}
+                aria-label={label}
+                aria-pressed={active}
+                className={cn(
+                  "flex size-6.5 items-center justify-center rounded-md transition-colors",
+                  active
+                    ? "bg-[var(--surface-strong)] text-fg shadow-xs"
+                    : "text-fg-muted hover:text-fg"
+                )}
+              >
+                <Icon className="size-3.5" />
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

@@ -1,12 +1,25 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useApp } from "@/contexts/AppContext";
 import { getDaysUntilExpired } from "@/lib/billing";
 import { getTrafficUsedPercentage } from "@/lib/metrics";
 import { getRegionLabel } from "@/lib/region";
-import { NodeCard } from "./NodeCard";
+import { CARD_LAYOUT_STORAGE_KEY } from "@/lib/theme-settings";
+import type { CardLayout } from "@/types/komari";
+import { CompactNodeCard, NodeCard, NodeListView } from "./NodeCard";
 import { OrbitGlobe } from "./OrbitGlobe";
 import { StatsBar } from "./StatsBar";
 import { Toolbar, type SortKey, type StatusFilter } from "./Toolbar";
+
+function readStoredLayout(fallback: CardLayout): CardLayout {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const val = localStorage.getItem(CARD_LAYOUT_STORAGE_KEY);
+    if (val === "standard" || val === "compact" || val === "list") return val;
+  } catch {
+    /* ignore */
+  }
+  return fallback;
+}
 
 export function HomePage({
   onOpenPingConfig,
@@ -19,6 +32,22 @@ export function HomePage({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortBy, setSortBy] = useState<SortKey>("default");
+  const [cardLayout, setCardLayoutState] = useState<CardLayout>(() =>
+    readStoredLayout(settings.defaultCardLayout)
+  );
+
+  useEffect(() => {
+    setCardLayoutState(readStoredLayout(settings.defaultCardLayout));
+  }, [settings.defaultCardLayout]);
+
+  const setCardLayout = (next: CardLayout) => {
+    setCardLayoutState(next);
+    try {
+      localStorage.setItem(CARD_LAYOUT_STORAGE_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const groups = useMemo(() => {
     const set = new Set<string>();
@@ -109,7 +138,6 @@ export function HomePage({
 
   return (
     <div className="space-y-5">
-      {/* When globe is enabled, overview stats are integrated into the Hero Observatory */}
       {settings.showGlobe ? (
         <OrbitGlobe onOpenPingConfig={onOpenPingConfig} />
       ) : (
@@ -126,19 +154,38 @@ export function HomePage({
         onStatusFilterChange={setStatusFilter}
         sortBy={sortBy}
         onSortChange={setSortBy}
+        cardLayout={cardLayout}
+        onCardLayoutChange={setCardLayout}
         totalMatched={filteredNodes.length}
       />
 
       {filteredNodes.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredNodes.map((node) => (
-            <NodeCard
-              key={node.uuid}
-              node={node}
-              onOpenPingConfig={(uuid) => onOpenPingConfig(uuid)}
-            />
-          ))}
-        </div>
+        cardLayout === "list" ? (
+          <NodeListView
+            nodes={filteredNodes}
+            onOpenPingConfig={(uuid) => onOpenPingConfig(uuid)}
+          />
+        ) : cardLayout === "compact" ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filteredNodes.map((node) => (
+              <CompactNodeCard
+                key={node.uuid}
+                node={node}
+                onOpenPingConfig={(uuid) => onOpenPingConfig(uuid)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {filteredNodes.map((node) => (
+              <NodeCard
+                key={node.uuid}
+                node={node}
+                onOpenPingConfig={(uuid) => onOpenPingConfig(uuid)}
+              />
+            ))}
+          </div>
+        )
       ) : (
         <div className="orbit-glass rounded-2xl p-12 text-center">
           <p className="text-sm font-medium">没有符合条件的节点</p>
