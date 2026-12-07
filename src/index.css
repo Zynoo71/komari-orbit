@@ -147,8 +147,9 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-glass), var(--inner-highlight);
-  transition: border-color 180ms ease, background-color 180ms ease,
-    transform 180ms ease, box-shadow 180ms ease;
+  transition: border-color 220ms ease, background-color 220ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease,
+    opacity 360ms ease;
 }
 
 /* Only run expensive GPU backdrop blur when a custom background image is actually present */
@@ -282,7 +283,7 @@ html[data-blur="off"] .orbit-glass {
   opacity: 0.45;
 }
 .ping-strip .ping-bar {
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity 140ms ease, transform 140ms ease, background-color 450ms ease;
 }
 .ping-strip .ping-bar:hover {
   opacity: 1 !important;
@@ -332,6 +333,29 @@ select option {
 
 .animate-sync-dot {
   animation: orbit-sync-pulse 1.5s ease-in-out infinite;
+}
+
+/* GPU-composited liquid telemetry bar — zero layout reflow on live updates */
+.orbit-bar-fill {
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 450ms ease;
+  will-change: transform;
+}
+
+/* Crisp, subtle view & layout entrance */
+@keyframes orbit-view-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.orbit-view-enter {
+  animation: orbit-view-fade-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

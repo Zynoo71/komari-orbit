@@ -11,9 +11,13 @@ import { formatMoney } from "@/lib/billing";
 import { cn } from "@/lib/cn";
 import {
   formatBytes,
+  formatBytesInUnit,
   formatBytesPerSecond,
   formatBytesSplit,
 } from "@/lib/format";
+import { AnimatedNumber } from "./AnimatedNumber";
+
+const fmtInt = (v: number) => String(Math.max(0, Math.round(v)));
 
 function StatCell({
   icon,
@@ -25,7 +29,7 @@ function StatCell({
 }: {
   icon: React.ReactNode;
   label: string;
-  value: string;
+  value: React.ReactNode;
   unit?: string;
   valueClass?: string;
   sub: React.ReactNode;
@@ -77,9 +81,11 @@ export function StatsBar() {
         icon={<Server className="size-4 text-[var(--accent)]" />}
         label="在线节点"
         value={
-          !overview.liveReady && overview.online === 0
-            ? "同步中"
-            : String(overview.online)
+          !overview.liveReady && overview.online === 0 ? (
+            "同步中"
+          ) : (
+            <AnimatedNumber value={overview.online} format={fmtInt} duration={420} />
+          )
         }
         unit={
           !overview.liveReady && overview.online === 0
@@ -109,15 +115,28 @@ export function StatsBar() {
         <StatCell
           icon={<WalletCards className="size-4 text-warn" />}
           label="在线资产"
-          value={formatMoney(overview.totalValue, overview.currency)}
+          value={
+            <AnimatedNumber
+              value={overview.totalValue}
+              format={(v) => formatMoney(v, overview.currency)}
+            />
+          }
           sub={
             <>
               <span>
-                剩余 {formatMoney(overview.remainingValue, overview.currency)}
+                剩余{" "}
+                <AnimatedNumber
+                  value={overview.remainingValue}
+                  format={(v) => formatMoney(v, overview.currency)}
+                />
               </span>
               <span className="text-fg-subtle">·</span>
               <span>
-                月均 {formatMoney(overview.monthlyEquivalent, overview.currency)}
+                月均{" "}
+                <AnimatedNumber
+                  value={overview.monthlyEquivalent}
+                  format={(v) => formatMoney(v, overview.currency)}
+                />
               </span>
             </>
           }
@@ -127,17 +146,22 @@ export function StatsBar() {
       <StatCell
         icon={<Database className="size-4 text-info" />}
         label="累计流量"
-        value={traffic.value}
+        value={
+          <AnimatedNumber
+            value={overview.trafficTotal}
+            format={(v) => formatBytesInUnit(Math.max(0, v), traffic.unit)}
+          />
+        }
         unit={traffic.unit}
         sub={
           <>
             <span className="inline-flex items-center gap-0.5 text-ok tabular-nums">
               <ArrowUp className="size-3" />
-              {formatBytes(overview.trafficUp)}
+              <AnimatedNumber value={overview.trafficUp} format={formatBytes} />
             </span>
             <span className="inline-flex items-center gap-0.5 text-info tabular-nums">
               <ArrowDown className="size-3" />
-              {formatBytes(overview.trafficDown)}
+              <AnimatedNumber value={overview.trafficDown} format={formatBytes} />
             </span>
           </>
         }
@@ -146,16 +170,21 @@ export function StatsBar() {
       <StatCell
         icon={<Activity className="size-4 text-ok" />}
         label="实时带宽"
-        value={formatBytesPerSecond(overview.speedUp + overview.speedDown)}
+        value={
+          <AnimatedNumber
+            value={overview.speedUp + overview.speedDown}
+            format={formatBytesPerSecond}
+          />
+        }
         sub={
           <>
             <span className="inline-flex items-center gap-0.5 text-ok tabular-nums">
               <ArrowUp className="size-3" />
-              {formatBytesPerSecond(overview.speedUp)}
+              <AnimatedNumber value={overview.speedUp} format={formatBytesPerSecond} />
             </span>
             <span className="inline-flex items-center gap-0.5 text-info tabular-nums">
               <ArrowDown className="size-3" />
-              {formatBytesPerSecond(overview.speedDown)}
+              <AnimatedNumber value={overview.speedDown} format={formatBytesPerSecond} />
             </span>
           </>
         }

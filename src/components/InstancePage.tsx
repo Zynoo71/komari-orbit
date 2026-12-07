@@ -25,8 +25,16 @@ import {
 import { SLOT_PALETTE } from "@/lib/ping-config";
 import { getRegionLabel } from "@/lib/region";
 import type { HistoryRecord, PingHistoryResponse } from "@/types/komari";
+import { AnimatedNumber } from "./AnimatedNumber";
 import { FlagBadge } from "./FlagBadge";
 import { OsIcon } from "./OsIcon";
+
+const fmtLoad2 = (v: number) => Math.max(0, v).toFixed(2);
+const fmtPct1 = (v: number) => `${Math.max(0, v).toFixed(1)}%`;
+const fmtInt = (v: number) => String(Math.max(0, Math.round(v)));
+const fmtMsSpaced = (v: number) => `${Math.max(0, Math.round(v))} ms`;
+const fmtMsTight = (v: number) => `${Math.max(0, Math.round(v))}ms`;
+const fmtLoss1 = (v: number) => `${Math.max(0, v).toFixed(1)}%`;
 
 const HOURS_OPTIONS = [1, 6, 12, 24] as const;
 
@@ -139,7 +147,7 @@ export function InstancePage({
   const tasks = pingHistory?.tasks ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="orbit-view-enter space-y-4">
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -216,17 +224,39 @@ export function InstancePage({
         <SpecBox
           label="处理器"
           value={node.cpu_name || `${node.cpu_cores} 核`}
-          sub={`${node.cpu_cores} vCPU · 负载 ${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
+          valueTitle={node.cpu_name || `${node.cpu_cores} 核`}
+          sub={
+            <>
+              {node.cpu_cores} vCPU · 负载 <AnimatedNumber value={node.load} format={fmtLoad2} />,{" "}
+              <AnimatedNumber value={node.load5} format={fmtLoad2} />,{" "}
+              <AnimatedNumber value={node.load15} format={fmtLoad2} />
+            </>
+          }
         />
         <SpecBox
           label="内存 / 硬盘"
           value={`${formatBytes(node.mem_total)} / ${formatBytes(node.disk_total)}`}
-          sub={`当前已用 ${safeDiv(node.ram, node.mem_total).toFixed(1)}% / ${safeDiv(node.disk, node.disk_total).toFixed(1)}%`}
+          sub={
+            <>
+              当前已用{" "}
+              <AnimatedNumber value={safeDiv(node.ram, node.mem_total)} format={fmtPct1} /> /{" "}
+              <AnimatedNumber value={safeDiv(node.disk, node.disk_total)} format={fmtPct1} />
+            </>
+          }
         />
         <SpecBox
           label="实时速率"
-          value={`↑ ${formatBytesPerSecond(node.net_out)}`}
-          sub={`↓ ${formatBytesPerSecond(node.net_in)} · TCP ${node.connections}`}
+          value={
+            <>
+              ↑ <AnimatedNumber value={node.net_out} format={formatBytesPerSecond} />
+            </>
+          }
+          sub={
+            <>
+              ↓ <AnimatedNumber value={node.net_in} format={formatBytesPerSecond} /> · TCP{" "}
+              <AnimatedNumber value={node.connections} format={fmtInt} />
+            </>
+          }
         />
         <SpecBox
           label="运行时长 / 账单"
@@ -256,7 +286,7 @@ export function InstancePage({
                 </span>
                 <span
                   className={cn(
-                    "shrink-0 tabular-nums",
+                    "shrink-0 tabular-nums transition-colors duration-400",
                     slot.lossPercent >= 5
                       ? "text-bad"
                       : slot.lossPercent > 1
@@ -264,16 +294,21 @@ export function InstancePage({
                         : "text-fg-muted"
                   )}
                 >
-                  丢包 {slot.lossPercent.toFixed(1)}%
+                  丢包 <AnimatedNumber value={slot.lossPercent} format={fmtLoss1} />
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-3 tabular-nums">
-                <span className={cn("text-2xl font-semibold", `health-text-${slot.healthLevel}`)}>
-                  {slot.latencyMs !== null ? `${Math.round(slot.latencyMs)} ms` : "-"}
-                </span>
+                <AnimatedNumber
+                  value={slot.latencyMs}
+                  format={fmtMsSpaced}
+                  className={cn(
+                    "text-2xl font-semibold transition-colors duration-400",
+                    `health-text-${slot.healthLevel}`
+                  )}
+                />
                 <span className="text-[11px] text-fg-muted">
-                  均值 {slot.avgLatencyMs !== null ? `${Math.round(slot.avgLatencyMs)}ms` : "-"} · P95{" "}
-                  {slot.p95LatencyMs !== null ? `${Math.round(slot.p95LatencyMs)}ms` : "-"}
+                  均值 <AnimatedNumber value={slot.avgLatencyMs} format={fmtMsTight} /> · P95{" "}
+                  <AnimatedNumber value={slot.p95LatencyMs} format={fmtMsTight} />
                 </span>
               </div>
             </div>
@@ -310,6 +345,8 @@ export function InstancePage({
                     strokeWidth={1.7}
                     dot={false}
                     connectNulls
+                    animationDuration={420}
+                    animationEasing="ease-out"
                   />
                 ))}
               </LineChart>
@@ -348,8 +385,8 @@ export function InstancePage({
                   <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={34} />
                   <YAxis domain={[0, 100]} tick={{ fill: tickColor, fontSize: 11 }} unit="%" />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Area type="monotone" dataKey="cpu" name="CPU %" stroke="#2dd49f" fill="url(#orbitCpuGrad)" strokeWidth={1.7} />
-                  <Area type="monotone" dataKey="ram" name="内存 %" stroke="#60a5fa" fill="url(#orbitRamGrad)" strokeWidth={1.7} />
+                  <Area type="monotone" dataKey="cpu" name="CPU %" stroke="#2dd49f" fill="url(#orbitCpuGrad)" strokeWidth={1.7} animationDuration={420} animationEasing="ease-out" />
+                  <Area type="monotone" dataKey="ram" name="内存 %" stroke="#60a5fa" fill="url(#orbitRamGrad)" strokeWidth={1.7} animationDuration={420} animationEasing="ease-out" />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -384,8 +421,8 @@ export function InstancePage({
                   <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={34} />
                   <YAxis tick={{ fill: tickColor, fontSize: 11 }} unit="M" />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Area type="monotone" dataKey="netOutMb" name="上传 MB/s" stroke="#2dd49f" fill="url(#orbitOutGrad)" strokeWidth={1.7} />
-                  <Area type="monotone" dataKey="netInMb" name="下载 MB/s" stroke="#60a5fa" fill="url(#orbitInGrad)" strokeWidth={1.7} />
+                  <Area type="monotone" dataKey="netOutMb" name="上传 MB/s" stroke="#2dd49f" fill="url(#orbitOutGrad)" strokeWidth={1.7} animationDuration={420} animationEasing="ease-out" />
+                  <Area type="monotone" dataKey="netInMb" name="下载 MB/s" stroke="#60a5fa" fill="url(#orbitInGrad)" strokeWidth={1.7} animationDuration={420} animationEasing="ease-out" />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -403,19 +440,27 @@ export function InstancePage({
 function SpecBox({
   label,
   value,
+  valueTitle,
   sub,
 }: {
   label: string;
-  value: string;
-  sub: string;
+  value: React.ReactNode;
+  valueTitle?: string;
+  sub: React.ReactNode;
 }) {
   return (
     <div className="orbit-well min-w-0 rounded-xl px-3.5 py-2.5">
       <div className="text-[11px] text-fg-muted">{label}</div>
-      <div className="mt-1 truncate text-sm font-semibold tabular-nums" title={value}>
+      <div
+        className="mt-1 truncate text-sm font-semibold tabular-nums"
+        title={valueTitle ?? (typeof value === "string" ? value : undefined)}
+      >
         {value}
       </div>
-      <div className="mt-0.5 truncate text-[11px] text-fg-subtle tabular-nums" title={sub}>
+      <div
+        className="mt-0.5 truncate text-[11px] text-fg-subtle tabular-nums"
+        title={typeof sub === "string" ? sub : undefined}
+      >
         {sub}
       </div>
     </div>

@@ -34,14 +34,56 @@ import {
   hasTrafficLimit,
 } from "@/lib/metrics";
 import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
+import { AnimatedNumber } from "./AnimatedNumber";
 import { FlagBadge } from "./FlagBadge";
 import { OsIcon } from "./OsIcon";
 import { PingSparkline } from "./PingSparkline";
+
+const fmtPct1 = (v: number) => `${clampPercent(v).toFixed(1)}%`;
+const fmtPct0 = (v: number) => `${clampPercent(v).toFixed(0)}%`;
+const fmtLoad2 = (v: number) => Math.max(0, v).toFixed(2);
+const fmtMsSpaced = (v: number) => `${Math.max(0, Math.round(v))} ms`;
+const fmtMsTight = (v: number) => `${Math.max(0, Math.round(v))}ms`;
+const fmtLoss1 = (v: number) => `${Math.max(0, v).toFixed(1)}%`;
+const fmtLoss0 = (v: number) => `${Math.max(0, v).toFixed(0)}%`;
+const fmtSpeedUpCompact = (v: number) => `↑${formatSpeedCompact(Math.max(0, v))}`;
+const fmtSpeedDownCompact = (v: number) => `↓${formatSpeedCompact(Math.max(0, v))}`;
+const fmtBytesUpCompact = (v: number) => `↑${formatBytesCompact(Math.max(0, v))}`;
+const fmtBytesDownCompact = (v: number) => `↓${formatBytesCompact(Math.max(0, v))}`;
 
 function getBarColorClass(percent: number): string {
   if (percent >= 85) return "bg-bad";
   if (percent >= 65) return "bg-warn";
   return "bg-ok";
+}
+
+function FluidBar({
+  percent,
+  minVisible = 3,
+  heightClass = "h-[5px]",
+  className,
+}: {
+  percent: number;
+  minVisible?: number;
+  heightClass?: string;
+  className?: string;
+}) {
+  const p = clampPercent(percent);
+  const visual = p > 0 ? Math.max(minVisible, p) : 0;
+  return (
+    <div
+      className={cn(
+        "w-full overflow-hidden rounded-full bg-[var(--track)]",
+        heightClass,
+        className
+      )}
+    >
+      <div
+        className={cn("orbit-bar-fill h-full w-full rounded-full", getBarColorClass(p))}
+        style={{ transform: `translate3d(${-(100 - visual)}%, 0, 0)` }}
+      />
+    </div>
+  );
 }
 
 function PresenceDot({
@@ -61,7 +103,10 @@ function PresenceDot({
           <span className="animate-sync-dot size-2 rounded-full bg-info" />
         ) : (
           <span
-            className={cn("size-2 rounded-full", isOnline ? "bg-ok" : "bg-bad")}
+            className={cn(
+              "size-2 rounded-full transition-colors duration-500",
+              isOnline ? "bg-ok" : "bg-bad"
+            )}
           />
         )}
       </span>
@@ -76,12 +121,12 @@ function PresenceDot({
         <>
           <span
             className={cn(
-              "size-2.5 rounded-full",
+              "size-2.5 rounded-full transition-colors duration-500",
               isOnline ? "bg-ok" : "bg-bad"
             )}
           />
           {isOnline ? (
-            <span className="absolute inset-0 rounded-full bg-ok/20" />
+            <span className="absolute inset-0 rounded-full bg-ok/20 transition-opacity duration-500" />
           ) : null}
         </>
       )}
@@ -97,7 +142,7 @@ function MetricRow({
 }: {
   label: string;
   percent: number;
-  sub: string;
+  sub: React.ReactNode;
   highlightValue?: boolean;
 }) {
   const p = clampPercent(percent);
@@ -113,24 +158,16 @@ function MetricRow({
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[12.5px] text-fg-muted">{label}</span>
-        <span
+        <AnimatedNumber
+          value={p}
+          format={fmtPct1}
           className={cn(
-            "text-[13.5px] font-semibold tracking-tight tabular-nums",
+            "text-[13.5px] font-semibold tracking-tight tabular-nums transition-colors duration-400",
             valueColor
           )}
-        >
-          {p.toFixed(1)}%
-        </span>
-      </div>
-      <div className="mt-1.5 h-[5px] w-full overflow-hidden rounded-full bg-[var(--track)]">
-        <div
-          className={cn(
-            "h-full rounded-full transition-all duration-300",
-            getBarColorClass(p)
-          )}
-          style={{ width: `${p > 0 ? Math.max(3, p) : 0}%` }}
         />
       </div>
+      <FluidBar percent={p} minVisible={3} heightClass="mt-1.5 h-[5px]" />
       <div className="mt-1.5 truncate text-[11.5px] text-fg-muted tabular-nums">
         {sub}
       </div>
@@ -147,7 +184,7 @@ function CompactMetric({
 }: {
   label: string;
   percent: number;
-  sub: string;
+  sub: React.ReactNode;
   title: string;
   highlight?: boolean;
 }) {
@@ -164,19 +201,16 @@ function CompactMetric({
     <div className="min-w-0" title={title}>
       <div className="flex items-baseline justify-between gap-1">
         <span className="text-[11px] text-fg-muted">{label}</span>
-        <span className={cn("text-[12px] font-semibold tabular-nums", valueColor)}>
-          {p.toFixed(1)}%
-        </span>
-      </div>
-      <div className="mt-1 h-[4px] w-full overflow-hidden rounded-full bg-[var(--track)]">
-        <div
+        <AnimatedNumber
+          value={p}
+          format={fmtPct1}
           className={cn(
-            "h-full rounded-full transition-all duration-300",
-            getBarColorClass(p)
+            "text-[12px] font-semibold tabular-nums transition-colors duration-400",
+            valueColor
           )}
-          style={{ width: `${p > 0 ? Math.max(3, p) : 0}%` }}
         />
       </div>
+      <FluidBar percent={p} minVisible={3} heightClass="mt-1 h-[4px]" />
       <div className="mt-1 truncate text-[10px] text-fg-subtle tabular-nums">
         {sub}
       </div>
@@ -239,9 +273,14 @@ function PingDualWells({
               {s.targetKind === "node" ? "↗ " : ""}
               {s.label}
             </span>
-            <span className={cn("shrink-0 font-semibold tabular-nums", `health-text-${s.healthLevel}`)}>
-              {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"}
-            </span>
+            <AnimatedNumber
+              value={s.latencyMs}
+              format={fmtMsSpaced}
+              className={cn(
+                "shrink-0 font-semibold tabular-nums transition-colors duration-400",
+                `health-text-${s.healthLevel}`
+              )}
+            />
           </div>
           <PingBarStrip slot={s} kind="latency" />
         </div>
@@ -249,18 +288,18 @@ function PingDualWells({
         <div className="orbit-well flex flex-col justify-center rounded-xl px-3 py-2.5">
           <div className="mb-2 flex items-baseline justify-between gap-2 text-[12px]">
             <span className="text-fg-muted">丢包</span>
-            <span
+            <AnimatedNumber
+              value={s.lossPercent}
+              format={fmtLoss1}
               className={cn(
-                "shrink-0 font-semibold tabular-nums",
+                "shrink-0 font-semibold tabular-nums transition-colors duration-400",
                 s.lossPercent >= 5
                   ? "text-bad"
                   : s.lossPercent > 1
                     ? "text-warn"
                     : "text-fg"
               )}
-            >
-              {s.lossPercent.toFixed(1)}%
-            </span>
+            />
           </div>
           <PingBarStrip slot={s} kind="loss" />
         </div>
@@ -287,27 +326,27 @@ function PingDualWells({
 
             <PingSparkline slot={s} height={15} />
 
-            <span
+            <AnimatedNumber
+              value={s.latencyMs}
+              format={fmtMsSpaced}
               className={cn(
-                "w-12 text-right font-semibold tabular-nums",
+                "w-12 text-right font-semibold tabular-nums transition-colors duration-400",
                 `health-text-${s.healthLevel}`
               )}
-            >
-              {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"}
-            </span>
+            />
 
-            <span
+            <AnimatedNumber
+              value={s.lossPercent}
+              format={fmtLoss1}
               className={cn(
-                "w-9 text-right text-[11px] tabular-nums",
+                "w-9 text-right text-[11px] tabular-nums transition-colors duration-400",
                 s.lossPercent >= 5
                   ? "text-bad"
                   : s.lossPercent > 1
                     ? "text-warn"
                     : "text-fg-subtle"
               )}
-            >
-              {s.lossPercent.toFixed(1)}%
-            </span>
+            />
           </div>
         ))}
       </div>
@@ -486,26 +525,53 @@ export function NodeCard({
           <MetricRow
             label="CPU"
             percent={m.isOffline ? 0 : node.cpu}
-            sub={`${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
+            sub={
+              <>
+                <AnimatedNumber value={node.load} format={fmtLoad2} />,{" "}
+                <AnimatedNumber value={node.load5} format={fmtLoad2} />,{" "}
+                <AnimatedNumber value={node.load15} format={fmtLoad2} />
+              </>
+            }
           />
           <MetricRow
             label="内存"
             percent={m.isOffline ? 0 : m.memPct}
-            sub={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
+            sub={
+              <>
+                <AnimatedNumber value={node.ram} format={formatBytes} /> /{" "}
+                {formatBytes(node.mem_total)}
+              </>
+            }
           />
           <MetricRow
             label="硬盘"
             percent={m.diskPct}
-            sub={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
+            sub={
+              <>
+                <AnimatedNumber value={node.disk} format={formatBytes} /> /{" "}
+                {formatBytes(node.disk_total)}
+              </>
+            }
           />
           <MetricRow
             label="流量"
             percent={m.limited ? m.trafficPct : 0}
             highlightValue={m.limited}
             sub={
-              m.limited
-                ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
-                : `${formatBytes(node.net_total_up + node.net_total_down)} 累计`
+              m.limited ? (
+                <>
+                  <AnimatedNumber value={m.trafficUsed} format={formatBytes} /> /{" "}
+                  {formatBytes(node.traffic_limit)}
+                </>
+              ) : (
+                <>
+                  <AnimatedNumber
+                    value={node.net_total_up + node.net_total_down}
+                    format={formatBytes}
+                  />{" "}
+                  累计
+                </>
+              )
             }
           />
         </div>
@@ -516,26 +582,38 @@ export function NodeCard({
           <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2 py-2 text-[11px] tabular-nums">
             <div className="flex items-center gap-0.5 truncate text-ok">
               <ChevronUp className="size-3 shrink-0" />
-              <span className="truncate">
-                {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
-              </span>
+              <AnimatedNumber
+                value={m.isOffline ? 0 : node.net_out}
+                format={formatBytesPerSecond}
+                className="truncate"
+              />
             </div>
             <div className="flex items-center gap-0.5 truncate text-info">
               <ChevronDown className="size-3 shrink-0" />
-              <span className="truncate">
-                {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
-              </span>
+              <AnimatedNumber
+                value={m.isOffline ? 0 : node.net_in}
+                format={formatBytesPerSecond}
+                className="truncate"
+              />
             </div>
           </div>
 
           <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2 py-2 text-[11px] text-fg-muted tabular-nums">
             <div className="flex items-center gap-1 truncate">
               <ArrowUpFromLine className="size-3 shrink-0 opacity-75" />
-              <span className="truncate">{formatBytes(node.net_total_up)}</span>
+              <AnimatedNumber
+                value={node.net_total_up}
+                format={formatBytes}
+                className="truncate"
+              />
             </div>
             <div className="flex items-center gap-1 truncate">
               <ArrowDownToLine className="size-3 shrink-0 opacity-75" />
-              <span className="truncate">{formatBytes(node.net_total_down)}</span>
+              <AnimatedNumber
+                value={node.net_total_down}
+                format={formatBytes}
+                className="truncate"
+              />
             </div>
           </div>
 
@@ -661,19 +739,33 @@ export function CompactNodeCard({
           <CompactMetric
             label="CPU"
             percent={m.isOffline ? 0 : node.cpu}
-            sub={`负载 ${node.load.toFixed(2)}`}
+            sub={
+              <>
+                负载 <AnimatedNumber value={node.load} format={fmtLoad2} />
+              </>
+            }
             title={`负载 ${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
           />
           <CompactMetric
             label="内存"
             percent={m.isOffline ? 0 : m.memPct}
-            sub={`${formatBytesCompact(node.ram)}/${formatBytesCompact(node.mem_total)}`}
+            sub={
+              <>
+                <AnimatedNumber value={node.ram} format={formatBytesCompact} />/
+                {formatBytesCompact(node.mem_total)}
+              </>
+            }
             title={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
           />
           <CompactMetric
             label="硬盘"
             percent={m.diskPct}
-            sub={`${formatBytesCompact(node.disk)}/${formatBytesCompact(node.disk_total)}`}
+            sub={
+              <>
+                <AnimatedNumber value={node.disk} format={formatBytesCompact} />/
+                {formatBytesCompact(node.disk_total)}
+              </>
+            }
             title={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
           />
           <CompactMetric
@@ -681,9 +773,20 @@ export function CompactNodeCard({
             percent={m.limited ? m.trafficPct : 0}
             highlight={m.limited}
             sub={
-              m.limited
-                ? `${formatBytesCompact(m.trafficUsed)}/${formatBytesCompact(node.traffic_limit)}`
-                : `${formatBytesCompact(node.net_total_up + node.net_total_down)} 累计`
+              m.limited ? (
+                <>
+                  <AnimatedNumber value={m.trafficUsed} format={formatBytesCompact} />/
+                  {formatBytesCompact(node.traffic_limit)}
+                </>
+              ) : (
+                <>
+                  <AnimatedNumber
+                    value={node.net_total_up + node.net_total_down}
+                    format={formatBytesCompact}
+                  />{" "}
+                  累计
+                </>
+              )
             }
             title={
               m.limited
@@ -698,17 +801,29 @@ export function CompactNodeCard({
         {/* Row 4: Identical 3 Recessed Wells (Speed | Total Traffic | Expiry & Value) with clean unit formatting */}
         <div className="mt-3 grid grid-cols-3 gap-1.5 text-[10px] leading-snug tabular-nums">
           <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5">
-            <span className="truncate text-ok">
-              ↑{m.isOffline ? "0B/s" : formatSpeedCompact(node.net_out)}
-            </span>
-            <span className="truncate text-info">
-              ↓{m.isOffline ? "0B/s" : formatSpeedCompact(node.net_in)}
-            </span>
+            <AnimatedNumber
+              value={m.isOffline ? 0 : node.net_out}
+              format={fmtSpeedUpCompact}
+              className="truncate text-ok"
+            />
+            <AnimatedNumber
+              value={m.isOffline ? 0 : node.net_in}
+              format={fmtSpeedDownCompact}
+              className="truncate text-info"
+            />
           </div>
 
           <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-fg-muted">
-            <span className="truncate">↑{formatBytesCompact(node.net_total_up)}</span>
-            <span className="truncate">↓{formatBytesCompact(node.net_total_down)}</span>
+            <AnimatedNumber
+              value={node.net_total_up}
+              format={fmtBytesUpCompact}
+              className="truncate"
+            />
+            <AnimatedNumber
+              value={node.net_total_down}
+              format={fmtBytesDownCompact}
+              className="truncate"
+            />
           </div>
 
           <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-fg-muted">
@@ -745,21 +860,26 @@ export function CompactNodeCard({
                       {s.label}
                     </span>
                     <div className="flex shrink-0 items-center gap-2">
-                      <span className={cn("font-semibold", `health-text-${s.healthLevel}`)}>
-                        {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"}
-                      </span>
-                      <span
+                      <AnimatedNumber
+                        value={s.latencyMs}
+                        format={fmtMsSpaced}
                         className={cn(
-                          "text-[10px]",
+                          "font-semibold transition-colors duration-400",
+                          `health-text-${s.healthLevel}`
+                        )}
+                      />
+                      <AnimatedNumber
+                        value={s.lossPercent}
+                        format={fmtLoss0}
+                        className={cn(
+                          "text-[10px] transition-colors duration-400",
                           s.lossPercent >= 5
                             ? "text-bad"
                             : s.lossPercent > 1
                               ? "text-warn"
                               : "text-fg-subtle"
                         )}
-                      >
-                        {s.lossPercent.toFixed(0)}%
-                      </span>
+                      />
                     </div>
                   </div>
                   <PingSparkline slot={s} height={18} />
@@ -782,22 +902,27 @@ export function CompactNodeCard({
 
                 <PingSparkline slot={s} height={11} />
 
-                <span className={cn("w-8 text-right font-semibold", `health-text-${s.healthLevel}`)}>
-                  {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
-                </span>
-
-                <span
+                <AnimatedNumber
+                  value={s.latencyMs}
+                  format={fmtMsTight}
                   className={cn(
-                    "w-7 text-right text-[9.5px]",
+                    "w-8 text-right font-semibold transition-colors duration-400",
+                    `health-text-${s.healthLevel}`
+                  )}
+                />
+
+                <AnimatedNumber
+                  value={s.lossPercent}
+                  format={fmtLoss0}
+                  className={cn(
+                    "w-7 text-right text-[9.5px] transition-colors duration-400",
                     s.lossPercent >= 5
                       ? "text-bad"
                       : s.lossPercent > 1
                         ? "text-warn"
                         : "text-fg-subtle"
                   )}
-                >
-                  {s.lossPercent.toFixed(0)}%
-                </span>
+                />
               </div>
             ))
           ) : (
@@ -855,15 +980,12 @@ function MiniInlineBar({
   return (
     <div className="flex items-center gap-1.5 text-[11px] tabular-nums">
       <span className="w-6 shrink-0 text-fg-subtle">{label}</span>
-      <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-[var(--track)]">
-        <div
-          className={cn("h-full rounded-full", getBarColorClass(p))}
-          style={{ width: `${p > 0 ? Math.max(4, p) : 0}%` }}
-        />
-      </div>
-      <span className="w-8 shrink-0 text-right font-medium text-fg">
-        {p.toFixed(0)}%
-      </span>
+      <FluidBar percent={p} minVisible={4} heightClass="h-[4px]" className="flex-1" />
+      <AnimatedNumber
+        value={p}
+        format={fmtPct0}
+        className="w-8 shrink-0 text-right font-medium text-fg"
+      />
     </div>
   );
 }
@@ -929,11 +1051,17 @@ function NodeListRow({
       <div className="flex items-center gap-3 text-[11.5px] tabular-nums lg:flex-col lg:items-start lg:gap-0.5">
         <span className="inline-flex items-center gap-0.5 text-ok">
           <ChevronUp className="size-3" />
-          {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
+          <AnimatedNumber
+            value={m.isOffline ? 0 : node.net_out}
+            format={formatBytesPerSecond}
+          />
         </span>
         <span className="inline-flex items-center gap-0.5 text-info">
           <ChevronDown className="size-3" />
-          {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
+          <AnimatedNumber
+            value={m.isOffline ? 0 : node.net_in}
+            format={formatBytesPerSecond}
+          />
         </span>
       </div>
 
@@ -942,34 +1070,31 @@ function NodeListRow({
         {m.limited ? (
           <>
             <div className="flex items-center justify-between gap-1">
-              <span className="truncate text-fg-muted">
-                {formatBytes(m.trafficUsed)}
-              </span>
-              <span
+              <AnimatedNumber
+                value={m.trafficUsed}
+                format={formatBytes}
+                className="truncate text-fg-muted"
+              />
+              <AnimatedNumber
+                value={m.trafficPct}
+                format={fmtPct0}
                 className={cn(
-                  "font-semibold",
+                  "font-semibold transition-colors duration-400",
                   m.trafficPct >= 90
                     ? "text-bad"
                     : m.trafficPct >= 70
                       ? "text-warn"
                       : "text-ok"
                 )}
-              >
-                {m.trafficPct.toFixed(0)}%
-              </span>
-            </div>
-            <div className="mt-1 h-[4px] w-full overflow-hidden rounded-full bg-[var(--track)]">
-              <div
-                className={cn("h-full rounded-full", getBarColorClass(m.trafficPct))}
-                style={{ width: `${Math.max(3, m.trafficPct)}%` }}
               />
             </div>
+            <FluidBar percent={m.trafficPct} minVisible={3} heightClass="mt-1 h-[4px]" />
           </>
         ) : (
           <div className="text-fg-muted">
-            ↑{formatBytes(node.net_total_up)}
+            ↑<AnimatedNumber value={node.net_total_up} format={formatBytes} />
             <div className="text-[10.5px] text-fg-subtle">
-              ↓{formatBytes(node.net_total_down)}
+              ↓<AnimatedNumber value={node.net_total_down} format={formatBytes} />
             </div>
           </div>
         )}
@@ -993,22 +1118,27 @@ function NodeListRow({
 
               <PingSparkline slot={s} height={13} />
 
-              <span className={cn("text-right font-semibold", `health-text-${s.healthLevel}`)}>
-                {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"}
-              </span>
-
-              <span
+              <AnimatedNumber
+                value={s.latencyMs}
+                format={fmtMsSpaced}
                 className={cn(
-                  "text-right text-[10.5px]",
+                  "text-right font-semibold transition-colors duration-400",
+                  `health-text-${s.healthLevel}`
+                )}
+              />
+
+              <AnimatedNumber
+                value={s.lossPercent}
+                format={fmtLoss1}
+                className={cn(
+                  "text-right text-[10.5px] transition-colors duration-400",
                   s.lossPercent >= 5
                     ? "text-bad"
                     : s.lossPercent > 1
                       ? "text-warn"
                       : "text-fg-subtle"
                 )}
-              >
-                {s.lossPercent.toFixed(1)}%
-              </span>
+              />
             </div>
           ))
         ) : (
