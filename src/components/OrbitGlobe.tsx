@@ -32,7 +32,7 @@ const DEG = Math.PI / 180;
 const ARC_STEPS = 48;
 const TRAIL_SEGMENTS = 5;
 const CRUISE_FRAME_MS = 32; // ~30fps during calm auto-rotate/cruise; full 60/120fps during drag/focus
-const MAX_DPR = 1.5;
+const MAX_DPR = 2; // Keep integer 2x Retina ratio so 10px canvas labels stay razor-sharp
 /** < ~100 km on Earth radius (6371km) -> render as local orbital pulse loop */
 const LOCAL_DIST_RAD = 0.016;
 /** < ~900 km -> short-range arc gets elevated bridge + adaptive zoom */
@@ -1074,19 +1074,20 @@ export function OrbitGlobe() {
             ctx.stroke();
           }
 
-          const bx = lb.x - lb.w * 0.5;
-          const by = lb.y - lb.h * 0.5;
+          const bx = Math.round(lb.x - lb.w * 0.5);
+          const by = Math.round(lb.y - lb.h * 0.5);
+          const cyLabel = by + lb.h * 0.5;
 
-          ctx.globalAlpha = 0.92;
+          ctx.globalAlpha = 0.94;
           ctx.fillStyle = dark
-            ? "rgba(10, 13, 18, 0.9)"
-            : "rgba(255, 255, 255, 0.95)";
+            ? "rgba(10, 13, 18, 0.92)"
+            : "rgba(255, 255, 255, 0.96)";
           ctx.strokeStyle = dark
-            ? "rgba(255, 255, 255, 0.15)"
+            ? "rgba(255, 255, 255, 0.16)"
             : "rgba(15, 23, 42, 0.14)";
-          ctx.lineWidth = 0.8;
+          ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.roundRect(bx, by, lb.w, lb.h, 5);
+          ctx.roundRect(bx + 0.5, by + 0.5, Math.round(lb.w), lb.h, 5);
           ctx.fill();
           ctx.stroke();
 
@@ -1094,11 +1095,11 @@ export function OrbitGlobe() {
           ctx.fillStyle = lb.color;
           ctx.globalAlpha = 0.95;
           ctx.beginPath();
-          ctx.arc(bx + 5.5, lb.y, 2, 0, Math.PI * 2);
+          ctx.arc(bx + 6, cyLabel, 2, 0, Math.PI * 2);
           ctx.fill();
 
           ctx.fillStyle = dark ? "#f3f5f8" : "#11161d";
-          ctx.fillText(lb.text, bx + 10, lb.y + 3.5);
+          ctx.fillText(lb.text, bx + 11, Math.round(cyLabel + 3.5));
         }
       }
 
