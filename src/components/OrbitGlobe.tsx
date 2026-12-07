@@ -8,7 +8,7 @@ import {
 } from "d3-geo";
 import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
-import worldAtlas from "world-atlas/countries-110m.json";
+import worldAtlas from "world-atlas/land-110m.json";
 import {
   ArrowDown,
   ArrowUp,
@@ -30,7 +30,9 @@ import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
 
 const DEG = Math.PI / 180;
 const ARC_STEPS = 48;
-const TRAIL_SEGMENTS = 9;
+const TRAIL_SEGMENTS = 5;
+const CRUISE_FRAME_MS = 32; // ~30fps during calm auto-rotate/cruise; full 60/120fps during drag/focus
+const MAX_DPR = 1.5;
 /** < ~100 km on Earth radius (6371km) -> render as local orbital pulse loop */
 const LOCAL_DIST_RAD = 0.016;
 /** < ~900 km -> short-range arc gets elevated bridge + adaptive zoom */
@@ -90,9 +92,9 @@ interface PendingLabel {
   color: string;
 }
 
-const countriesFeature = feature(
-  worldAtlas as unknown as Topology<{ countries: GeometryCollection }>,
-  (worldAtlas as unknown as Topology<{ countries: GeometryCollection }>).objects.countries
+const landFeature = feature(
+  worldAtlas as unknown as Topology<{ land: GeometryCollection }>,
+  (worldAtlas as unknown as Topology<{ land: GeometryCollection }>).objects.land
 );
 
 const graticule = geoGraticule10();
@@ -492,27 +494,38 @@ export function OrbitGlobe() {
     let rafId = 0;
     let width = 360;
     let height = 320;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
 
-    const mapProjection = geoOrthographic().clipAngle(90).precision(0.45);
-    const mapPath = geoPath(mapProjection, ctx);
+    // Offscreen back-buffer caches the static globe base (halo + sphere + graticule + land + rim)
+    // so when rotation & zoom are settled we only blit 1 texture + draw lightweight ping arcs.
+    const baseCanvas = document.createElement("canvas");
+    const baseCtx = baseCanvas.getContext("2d", { alpha: true });
+
+    const mapProjection = geoOrthographic().clipAngle(90).precision(0.6);
+    const mapPath = geoPath(mapProjection, baseCtx ?? ctx);
 
     const arcX = new Float32Array(ARC_STEPS + 1);
     const arcY = new Float32Array(ARC_STEPS + 1);
     const arcZ = new Float32Array(ARC_STEPS + 1);
 
     let cachedGradKey = "";
+    let cachedBaseKey = "";
     let haloGrad: CanvasGradient | null = null;
     let sphereGrad: CanvasGradient | null = null;
     let rimGrad: CanvasGradient | null = null;
 
-    const rebuildGradients = (cx: number, cy: number, radius: number, dark: boolean) => {
-      // Bucket radius to 0.5px increments to avoid thrashing gradients during micro-zoom
+    const rebuildGradients = (
+      gCtx: CanvasRenderingContext2D,
+      cx: number,
+      cy: number,
+      radius: number,
+      dark: boolean
+    ) => {
       const key = `${cx.toFixed(1)}:${cy.toFixed(1)}:${Math.round(radius * 2)}:${dark ? 1 : 0}`;
       if (key === cachedGradKey) return;
       cachedGradKey = key;
 
-      haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.26);
+      haloGrad = gCtx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.26);
       if (dark) {
         haloGrad.addColorStop(0, "rgba(45, 212, 159, 0.12)");
         haloGrad.addColorStop(0.5, "rgba(148, 163, 184, 0.035)");
@@ -523,7 +536,7 @@ export function OrbitGlobe() {
         haloGrad.addColorStop(1, "rgba(15, 118, 110, 0)");
       }
 
-      sphereGrad = ctx.createRadialGradient(
+      sphereGrad = gCtx.createRadialGradient(
         cx - radius * 0.36,
         cy - radius * 0.34,
         radius * 0.06,
@@ -541,7 +554,7 @@ export function OrbitGlobe() {
         sphereGrad.addColorStop(1, "rgba(222, 230, 240, 0.9)");
       }
 
-      rimGrad = ctx.createRadialGradient(cx, cy, radius * 0.82, cx, cy, radius);
+      rimGrad = gCtx.createRadialGradient(cx, cy, radius * 0.82, cx, cy, radius);
       if (dark) {
         rimGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
         rimGrad.addColorStop(1, "rgba(203, 213, 225, 0.16)");
@@ -555,18 +568,23 @@ export function OrbitGlobe() {
       const rect = container.getBoundingClientRect();
       const nextW = Math.max(240, Math.floor(rect.width));
       const nextH = Math.max(220, Math.floor(rect.height));
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       if (nextW === width && nextH === height && nextDpr === dpr && canvas.width > 0) {
         return;
       }
       width = nextW;
       height = nextH;
       dpr = nextDpr;
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+      const pxW = Math.round(width * dpr);
+      const pxH = Math.round(height * dpr);
+      canvas.width = pxW;
+      canvas.height = pxH;
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
+      baseCanvas.width = pxW;
+      baseCanvas.height = pxH;
       cachedGradKey = "";
+      cachedBaseKey = "";
     };
 
     resize();
@@ -574,6 +592,7 @@ export function OrbitGlobe() {
     ro.observe(container);
 
     let lastNow = performance.now();
+    let lastDrawNow = 0;
     let tabVisible = document.visibilityState === "visible";
     let inViewport = true;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -611,7 +630,29 @@ export function OrbitGlobe() {
     const draw = (nowMs: number) => {
       rafId = 0;
       if (!tabVisible || !inViewport) return;
-      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastNow) / 1000));
+
+      // Adaptive frame pacing: full 60/120fps when dragging/gliding/focus-spinning,
+      // calm 30fps during steady cruise to save substantial CPU/GPU power.
+      const velNow = velocityRef.current;
+      const targetRotNow = targetRotationRef.current;
+      const focusDelta = targetRotNow
+        ? Math.abs(shortestAngleDelta(rotationRef.current[0], targetRotNow[0])) +
+          Math.abs(targetRotNow[1] - rotationRef.current[1])
+        : 0;
+      const zoomDelta = Math.abs(targetZoomRef.current - zoomRef.current);
+      const isHighMotion =
+        draggingRef.current ||
+        Math.hypot(velNow[0], velNow[1]) > 0.5 ||
+        focusDelta > 0.25 ||
+        zoomDelta > 0.004;
+
+      if (!isHighMotion && lastDrawNow > 0 && nowMs - lastDrawNow < CRUISE_FRAME_MS) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+      lastDrawNow = nowMs;
+
+      const dt = Math.min(0.06, Math.max(0.001, (nowMs - lastNow) / 1000));
       lastNow = nowMs;
       const t = nowMs * 0.001;
 
@@ -623,6 +664,9 @@ export function OrbitGlobe() {
       // Smooth exponential zoom interpolation
       const zoomEase = 1 - Math.exp(-6.2 * dt);
       zoomRef.current += (targetZoomRef.current - zoomRef.current) * zoomEase;
+      if (Math.abs(targetZoomRef.current - zoomRef.current) < 0.0008) {
+        zoomRef.current = targetZoomRef.current;
+      }
 
       if (!draggingRef.current) {
         const target = targetRotationRef.current;
@@ -631,7 +675,11 @@ export function OrbitGlobe() {
           const ease = 1 - Math.exp(-7.5 * dt);
           const dLon = shortestAngleDelta(cur[0], target[0]);
           const dLat = target[1] - cur[1];
-          rotationRef.current = [cur[0] + dLon * ease, cur[1] + dLat * ease, 0];
+          if (Math.abs(dLon) < 0.04 && Math.abs(dLat) < 0.04) {
+            rotationRef.current = [target[0], target[1], 0];
+          } else {
+            rotationRef.current = [cur[0] + dLon * ease, cur[1] + dLat * ease, 0];
+          }
         } else {
           const vel = velocityRef.current;
           const speedMag = Math.hypot(vel[0], vel[1]);
@@ -658,10 +706,67 @@ export function OrbitGlobe() {
       const cy = height * 0.51;
       const baseRadius = Math.min(width * 0.41, height * 0.42);
       const radius = baseRadius * zoomRef.current;
-      rebuildGradients(cx, cy, radius, dark);
-
       const rot = rotationRef.current;
-      mapProjection.translate([cx, cy]).scale(radius).rotate(rot);
+
+      // Render static globe layers into offscreen baseCanvas ONLY when angle/zoom/theme changes
+      const baseKey = `${width}:${height}:${dpr}:${dark ? 1 : 0}:${Math.round(rot[0] * 20)}:${Math.round(rot[1] * 20)}:${Math.round(radius * 4)}`;
+      if (baseCtx && baseKey !== cachedBaseKey) {
+        cachedBaseKey = baseKey;
+        rebuildGradients(baseCtx, cx, cy, radius, dark);
+        mapProjection.translate([cx, cy]).scale(radius).rotate(rot);
+
+        baseCtx.save();
+        baseCtx.scale(dpr, dpr);
+        baseCtx.clearRect(0, 0, width, height);
+
+        if (haloGrad) {
+          baseCtx.beginPath();
+          baseCtx.arc(cx, cy, radius * 1.26, 0, Math.PI * 2);
+          baseCtx.fillStyle = haloGrad;
+          baseCtx.fill();
+        }
+
+        if (sphereGrad) {
+          baseCtx.beginPath();
+          baseCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+          baseCtx.fillStyle = sphereGrad;
+          baseCtx.fill();
+        }
+
+        baseCtx.beginPath();
+        mapPath(graticule);
+        baseCtx.strokeStyle = dark
+          ? "rgba(255, 255, 255, 0.045)"
+          : "rgba(15, 23, 42, 0.05)";
+        baseCtx.lineWidth = 0.6;
+        baseCtx.stroke();
+
+        baseCtx.beginPath();
+        mapPath(landFeature);
+        baseCtx.fillStyle = dark
+          ? "rgba(226, 232, 240, 0.08)"
+          : "rgba(15, 23, 42, 0.075)";
+        baseCtx.fill();
+        baseCtx.strokeStyle = dark
+          ? "rgba(203, 213, 225, 0.24)"
+          : "rgba(15, 23, 42, 0.2)";
+        baseCtx.lineWidth = 0.72;
+        baseCtx.stroke();
+
+        if (rimGrad) {
+          baseCtx.beginPath();
+          baseCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+          baseCtx.fillStyle = rimGrad;
+          baseCtx.fill();
+        }
+        baseCtx.strokeStyle = dark
+          ? "rgba(255, 255, 255, 0.14)"
+          : "rgba(15, 23, 42, 0.14)";
+        baseCtx.lineWidth = 0.9;
+        baseCtx.stroke();
+
+        baseCtx.restore();
+      }
 
       const rLon = rot[0] * DEG;
       const rLat = rot[1] * DEG;
@@ -674,56 +779,8 @@ export function OrbitGlobe() {
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Halo
-      if (haloGrad) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius * 1.26, 0, Math.PI * 2);
-        ctx.fillStyle = haloGrad;
-        ctx.fill();
-      }
-
-      // 2. Sphere base
-      if (sphereGrad) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.fillStyle = sphereGrad;
-        ctx.fill();
-      }
-
-      // 3. Hairline graticule
-      ctx.beginPath();
-      mapPath(graticule);
-      ctx.strokeStyle = dark
-        ? "rgba(255, 255, 255, 0.045)"
-        : "rgba(15, 23, 42, 0.05)";
-      ctx.lineWidth = 0.6;
-      ctx.stroke();
-
-      // 4. Vector continents
-      ctx.beginPath();
-      mapPath(countriesFeature);
-      ctx.fillStyle = dark
-        ? "rgba(226, 232, 240, 0.075)"
-        : "rgba(15, 23, 42, 0.075)";
-      ctx.fill();
-      ctx.strokeStyle = dark
-        ? "rgba(203, 213, 225, 0.24)"
-        : "rgba(15, 23, 42, 0.2)";
-      ctx.lineWidth = 0.7;
-      ctx.stroke();
-
-      // 5. Specular rim edge
-      if (rimGrad) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.fillStyle = rimGrad;
-        ctx.fill();
-      }
-      ctx.strokeStyle = dark
-        ? "rgba(255, 255, 255, 0.14)"
-        : "rgba(15, 23, 42, 0.14)";
-      ctx.lineWidth = 0.9;
-      ctx.stroke();
+      // Blit cached static globe base in a single fast drawImage call
+      ctx.drawImage(baseCanvas, 0, 0, width, height);
 
       // 6. Proximity-aware elevated Ping arcs + local orbital loops
       ctx.lineCap = "round";
@@ -1211,10 +1268,10 @@ export function OrbitGlobe() {
                   type="button"
                   onClick={() => setFocusedNodeUuid(selected ? null : pt.node.uuid)}
                   className={cn(
-                    "rounded-full px-2.5 py-0.5 text-[11px] transition-colors backdrop-blur-md",
+                    "rounded-full px-2.5 py-0.5 text-[11px] transition-colors",
                     selected
                       ? "bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_40%,transparent)]"
-                      : "bg-[var(--well)] text-fg-muted hover:text-fg"
+                      : "bg-[color-mix(in_srgb,var(--surface-strong)_78%,transparent)] text-fg-muted hover:text-fg"
                   )}
                 >
                   {pt.cityLabel}
