@@ -78,13 +78,21 @@ export function PingConfigDrawer({
         pingConfig,
         selectedNode.uuid,
         selectedNode.name
-      ).map((p) => ({
-        taskId: p.task.id,
-        taskName: p.task.name,
-        label: p.label,
-        color: p.color,
-        targetGeo: p.targetGeo,
-      }))
+      ).map((p) => {
+        const resolved = selectedBundle?.slots.find((s) => s.taskId === p.task.id);
+        return {
+          taskId: p.task.id,
+          taskName: p.task.name,
+          label: p.label,
+          color: p.color,
+          targetGeo: resolved?.targetKind === "node" ? undefined : p.targetGeo,
+          targetNodeUuid: p.targetNodeUuid ?? resolved?.targetNodeUuid,
+        };
+      })
+    : [];
+
+  const peerNodes = selectedNode
+    ? nodes.filter((n) => n.uuid !== selectedNode.uuid)
     : [];
 
   const patchConfig = (mutator: (draft: OrbitPingConfig) => OrbitPingConfig) => {
@@ -366,101 +374,157 @@ export function PingConfigDrawer({
               {/* Selected Slots Fine-tuning */}
               <div className="space-y-2.5">
                 <span className="text-xs font-medium text-fg-muted">
-                  已选检测槽位（排序 / 显示简称 / 颜色 / 地球飞线目标）
+                  已选检测槽位（排序 / 简称 / 飞线目标：外部城市或探针内其他机器）
                 </span>
 
                 {effectiveSlots.length > 0 ? (
-                  effectiveSlots.map((slot, idx) => (
-                    <div
-                      key={`${slot.taskId ?? slot.taskName}-${idx}`}
-                      className="orbit-subpanel space-y-2.5 rounded-xl p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-medium">
-                          #{idx + 1} · {slot.taskName || `任务 ${slot.taskId}`}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => moveSlot(idx, -1)}
-                            disabled={idx === 0}
-                            className="rounded-md p-1 text-fg-muted hover:bg-[var(--surface)] hover:text-fg disabled:opacity-30"
-                            title="上移"
-                          >
-                            <ArrowUp className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveSlot(idx, 1)}
-                            disabled={idx === effectiveSlots.length - 1}
-                            className="rounded-md p-1 text-fg-muted hover:bg-[var(--surface)] hover:text-fg disabled:opacity-30"
-                            title="下移"
-                          >
-                            <ArrowDown className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setNodeSlots(effectiveSlots.filter((_, i) => i !== idx))
-                            }
-                            className="rounded-md p-1 text-fg-muted hover:text-bad"
-                            title="移除"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
+                  effectiveSlots.map((slot, idx) => {
+                    const isPeerMode = Boolean(slot.targetNodeUuid);
+                    return (
+                      <div
+                        key={`${slot.taskId ?? slot.taskName}-${idx}`}
+                        className="orbit-subpanel space-y-2.5 rounded-xl p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-medium">
+                            #{idx + 1} · {slot.taskName || `任务 ${slot.taskId}`}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => moveSlot(idx, -1)}
+                              disabled={idx === 0}
+                              className="rounded-md p-1 text-fg-muted hover:bg-[var(--surface)] hover:text-fg disabled:opacity-30"
+                              title="上移"
+                            >
+                              <ArrowUp className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveSlot(idx, 1)}
+                              disabled={idx === effectiveSlots.length - 1}
+                              className="rounded-md p-1 text-fg-muted hover:bg-[var(--surface)] hover:text-fg disabled:opacity-30"
+                              title="下移"
+                            >
+                              <ArrowDown className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNodeSlots(effectiveSlots.filter((_, i) => i !== idx))
+                              }
+                              className="rounded-md p-1 text-fg-muted hover:text-bad"
+                              title="移除"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[0.9fr_0.9fr_1.2fr]">
+                          <label className="space-y-1 text-[11px] text-fg-muted">
+                            <span>显示简称</span>
+                            <input
+                              type="text"
+                              value={slot.label ?? ""}
+                              onChange={(e) =>
+                                updateSlotField(idx, { label: e.target.value })
+                              }
+                              placeholder="如 电信 / 东京落地"
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                            />
+                          </label>
+
+                          <div className="space-y-1 text-[11px] text-fg-muted">
+                            <span>目标类型</span>
+                            <div className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSlotField(idx, {
+                                    targetNodeUuid: undefined,
+                                  })
+                                }
+                                className={cn(
+                                  "rounded-md py-0.5 transition-colors",
+                                  !isPeerMode
+                                    ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
+                                    : "text-fg-muted hover:text-fg"
+                                )}
+                              >
+                                外部城市
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const firstPeer = peerNodes[0];
+                                  if (!firstPeer) return;
+                                  updateSlotField(idx, {
+                                    targetNodeUuid: firstPeer.uuid,
+                                    targetGeo: undefined,
+                                  });
+                                }}
+                                disabled={peerNodes.length === 0}
+                                className={cn(
+                                  "rounded-md py-0.5 transition-colors disabled:opacity-40",
+                                  isPeerMode
+                                    ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
+                                    : "text-fg-muted hover:text-fg"
+                                )}
+                              >
+                                其他机器
+                              </button>
+                            </div>
+                          </div>
+
+                          {isPeerMode ? (
+                            <label className="space-y-1 text-[11px] text-fg-muted">
+                              <span>目标机器（飞线互联）</span>
+                              <select
+                                value={slot.targetNodeUuid ?? ""}
+                                onChange={(e) => {
+                                  const peer = peerNodes.find(
+                                    (n) => n.uuid === e.target.value
+                                  );
+                                  updateSlotField(idx, {
+                                    targetNodeUuid: e.target.value || undefined,
+                                    targetGeo: undefined,
+                                    ...(peer && !slot.label?.trim()
+                                      ? { label: peer.name }
+                                      : {}),
+                                  });
+                                }}
+                                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                              >
+                                {peerNodes.map((peer) => (
+                                  <option key={peer.uuid} value={peer.uuid}>
+                                    {getRegionEmoji(peer.region)} {peer.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          ) : (
+                            <label className="space-y-1 text-[11px] text-fg-muted">
+                              <span>飞线城市 / 经纬度</span>
+                              <input
+                                type="text"
+                                list="orbit-geo-presets"
+                                value={slot.targetGeo ?? ""}
+                                onChange={(e) =>
+                                  updateSlotField(idx, {
+                                    targetGeo: e.target.value,
+                                    targetNodeUuid: undefined,
+                                  })
+                                }
+                                placeholder="自动识别或填城市"
+                                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                              />
+                            </label>
+                          )}
                         </div>
                       </div>
-
-                      <div className="grid grid-cols-3 gap-2">
-                        <label className="space-y-1 text-[11px] text-fg-muted">
-                          <span>显示简称</span>
-                          <input
-                            type="text"
-                            value={slot.label ?? ""}
-                            onChange={(e) =>
-                              updateSlotField(idx, { label: e.target.value })
-                            }
-                            placeholder="如 电信"
-                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                          />
-                        </label>
-
-                        <label className="space-y-1 text-[11px] text-fg-muted">
-                          <span>飞线目标地</span>
-                          <input
-                            type="text"
-                            list="orbit-geo-presets"
-                            value={slot.targetGeo ?? ""}
-                            onChange={(e) =>
-                              updateSlotField(idx, { targetGeo: e.target.value })
-                            }
-                            placeholder="自动识别或填城市"
-                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                          />
-                        </label>
-
-                        <label className="space-y-1 text-[11px] text-fg-muted">
-                          <span>色点</span>
-                          <div className="flex items-center gap-1 pt-0.5">
-                            {SLOT_PALETTE.map((hex) => (
-                              <button
-                                key={hex}
-                                type="button"
-                                onClick={() => updateSlotField(idx, { color: hex })}
-                                className={cn(
-                                  "size-4 rounded-full transition-transform",
-                                  slot.color === hex
-                                    ? "scale-115 ring-2 ring-white/80"
-                                    : "opacity-65 hover:opacity-100"
-                                )}
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
-                          </div>
-                        </label>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <p className="text-xs text-fg-subtle">
                     当前未选择任何检测槽位，请从上方任务列表中点击添加。

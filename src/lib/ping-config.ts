@@ -152,6 +152,9 @@ export function parsePingConfigJson(
               ...(typeof s.targetGeo === "string" && s.targetGeo.trim()
                 ? { targetGeo: s.targetGeo.trim() }
                 : {}),
+              ...(typeof s.targetNodeUuid === "string" && s.targetNodeUuid.trim()
+                ? { targetNodeUuid: s.targetNodeUuid.trim() }
+                : {}),
             }))
           : [];
         nodes[key] = {
@@ -240,6 +243,7 @@ export interface MatchedTaskPlan {
   label: string;
   color: string;
   targetGeo?: string;
+  targetNodeUuid?: string;
 }
 
 export function getNodeOverride(
@@ -298,6 +302,7 @@ export function selectPingTasksForNode(
           matchedRule?.color ||
           SLOT_PALETTE[plans.length % SLOT_PALETTE.length],
         targetGeo: slot.targetGeo?.trim() || matchedRule?.targetGeo,
+        targetNodeUuid: slot.targetNodeUuid?.trim() || undefined,
       });
     }
     return plans;

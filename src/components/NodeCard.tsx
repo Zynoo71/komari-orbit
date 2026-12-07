@@ -179,24 +179,28 @@ function CompactMetric({
 function PingBarStrip({
   slot,
   kind,
-  tall = false,
-  compact = false,
+  size = "compact",
 }: {
   slot: ResolvedPingSlot;
   kind: "latency" | "loss";
-  tall?: boolean;
-  compact?: boolean;
+  size?: "tall" | "compact" | "micro" | "hairline";
 }) {
-  // In compact multi-row mode, downsample 18 -> 12 bars for a calmer, less pixelated rhythm
-  const bars = compact
-    ? slot.bars.filter((_, idx) => idx % 3 !== 1)
-    : slot.bars;
+  // Downsample smoothly for smaller card layouts to stay crisp and visually calm
+  const bars =
+    size === "tall"
+      ? slot.bars
+      : size === "compact"
+        ? slot.bars.filter((_, idx) => idx % 3 !== 1) // 12 bars
+        : slot.bars.filter((_, idx) => idx % 2 === 0).slice(-8); // 8 bars
 
   return (
     <div
       className={cn(
         "ping-strip grid",
-        compact ? "grid-cols-12 gap-[2px]" : "grid-cols-18 gap-[2.5px]"
+        size === "tall" && "grid-cols-18 gap-[2.5px]",
+        size === "compact" && "grid-cols-12 gap-[2px]",
+        size === "micro" && "grid-cols-8 gap-[1.5px]",
+        size === "hairline" && "grid-cols-8 gap-[1.5px]"
       )}
     >
       {bars.map((bar) => {
@@ -215,8 +219,11 @@ function PingBarStrip({
           <span
             key={`${kind}-${bar.key}`}
             className={cn(
-              "ping-bar rounded-[2px]",
-              tall ? "h-[16px]" : "h-[6px]",
+              "ping-bar",
+              size === "tall" && "h-[16px] rounded-[2px]",
+              size === "compact" && "h-[6px] rounded-[2px]",
+              size === "micro" && "h-[4px] rounded-[1.5px]",
+              size === "hairline" && "h-[2.5px] rounded-[1px]",
               `health-bg-${level}`
             )}
             title={
@@ -246,13 +253,14 @@ function PingDualWells({
         <div className="orbit-well rounded-xl px-3 py-2.5">
           <div className="mb-2 flex items-baseline justify-between gap-2 text-[12px]">
             <span className="truncate text-fg-muted" title={s.taskName}>
-              延迟 · {s.label}
+              延迟 · {s.targetKind === "node" ? "↗ " : ""}
+              {s.label}
             </span>
             <span className={cn("shrink-0 font-semibold tabular-nums", `health-text-${s.healthLevel}`)}>
               {s.latencyMs !== null ? `${Math.round(s.latencyMs)} ms` : "-"}
             </span>
           </div>
-          <PingBarStrip slot={s} kind="latency" tall />
+          <PingBarStrip slot={s} kind="latency" size="tall" />
         </div>
 
         <div className="orbit-well rounded-xl px-3 py-2.5">
@@ -271,7 +279,7 @@ function PingDualWells({
               {s.lossPercent.toFixed(1)}%
             </span>
           </div>
-          <PingBarStrip slot={s} kind="loss" tall />
+          <PingBarStrip slot={s} kind="loss" size="tall" />
         </div>
       </div>
     );
@@ -284,12 +292,17 @@ function PingDualWells({
         {slots.map((s) => (
           <div
             key={s.taskId}
-            className="grid grid-cols-[minmax(48px,64px)_1fr_auto_auto] items-center gap-2.5 text-[11.5px] leading-none"
+            className="grid grid-cols-[minmax(52px,76px)_1fr_auto_auto] items-center gap-2.5 text-[11.5px] leading-none"
             title={`${s.taskName} → ${s.targetLabel}`}
           >
-            <span className="truncate text-fg-muted">{s.label}</span>
+            <span className="truncate text-fg-muted">
+              {s.targetKind === "node" ? (
+                <span className="mr-0.5 text-info">↗</span>
+              ) : null}
+              {s.label}
+            </span>
 
-            <PingBarStrip slot={s} kind="latency" compact />
+            <PingBarStrip slot={s} kind="latency" size="compact" />
 
             <span
               className={cn(
@@ -671,33 +684,40 @@ export function CompactNodeCard({
         </span>
       </div>
 
-      {/* Compact Ping Strip (up to 3 calm rows without noisy color dots) */}
-      <div className="orbit-well mt-2 space-y-1 rounded-xl px-2.5 py-2">
+      {/* Compact Ping Strip (up to 3 calm rows with lightweight 8-bar history sparkline) */}
+      <div className="orbit-well mt-2 space-y-1.5 rounded-xl px-2.5 py-2">
         {slots.length > 0 ? (
           slots.map((s) => (
             <div
               key={s.taskId}
-              className="flex items-center justify-between gap-2 text-[11px] leading-tight tabular-nums"
+              className="grid grid-cols-[minmax(40px,58px)_1fr_auto_auto] items-center gap-2 text-[11px] leading-tight tabular-nums"
               title={`${s.taskName} → ${s.targetLabel}`}
             >
-              <span className="min-w-0 truncate text-fg-muted">{s.label}</span>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className={cn("font-semibold", `health-text-${s.healthLevel}`)}>
-                  {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
-                </span>
-                <span
-                  className={cn(
-                    "w-9 text-right text-[10.5px]",
-                    s.lossPercent >= 5
-                      ? "text-bad"
-                      : s.lossPercent > 1
-                        ? "text-warn"
-                        : "text-fg-subtle"
-                  )}
-                >
-                  {s.lossPercent.toFixed(1)}%
-                </span>
-              </div>
+              <span className="truncate text-fg-muted">
+                {s.targetKind === "node" ? (
+                  <span className="mr-0.5 text-info">↗</span>
+                ) : null}
+                {s.label}
+              </span>
+
+              <PingBarStrip slot={s} kind="latency" size="micro" />
+
+              <span className={cn("w-10 text-right font-semibold", `health-text-${s.healthLevel}`)}>
+                {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
+              </span>
+
+              <span
+                className={cn(
+                  "w-8 text-right text-[10px]",
+                  s.lossPercent >= 5
+                    ? "text-bad"
+                    : s.lossPercent > 1
+                      ? "text-warn"
+                      : "text-fg-subtle"
+                )}
+              >
+                {s.lossPercent.toFixed(1)}%
+              </span>
             </div>
           ))
         ) : (
@@ -874,32 +894,40 @@ function NodeListRow({
         )}
       </div>
 
-      {/* Col 5: Up to 3 Ping Slots (calm pills without noisy dots) */}
+      {/* Col 5: Up to 3 Ping Slots (calm pills with hairline history sparkline) */}
       <div className="flex flex-wrap items-center gap-1.5">
         {slots.length > 0 ? (
           slots.map((s) => (
-            <span
+            <div
               key={s.taskId}
               title={`${s.taskName} → ${s.targetLabel} · 丢包 ${s.lossPercent.toFixed(1)}%`}
-              className="orbit-well inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] tabular-nums"
+              className="orbit-well flex min-w-[92px] flex-col gap-1 rounded-lg px-2 py-1 text-[11px] tabular-nums"
             >
-              <span className="text-fg-muted">{s.label}</span>
-              <span className={cn("font-semibold", `health-text-${s.healthLevel}`)}>
-                {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
-              </span>
-              <span
-                className={cn(
-                  "text-[10px]",
-                  s.lossPercent >= 5
-                    ? "text-bad"
-                    : s.lossPercent > 1
-                      ? "text-warn"
-                      : "text-fg-subtle"
-                )}
-              >
-                {s.lossPercent.toFixed(1)}%
-              </span>
-            </span>
+              <div className="flex items-center justify-between gap-1.5 leading-none">
+                <span className="max-w-[56px] truncate text-fg-muted">
+                  {s.targetKind === "node" ? (
+                    <span className="mr-0.5 text-info">↗</span>
+                  ) : null}
+                  {s.label}
+                </span>
+                <span className={cn("font-semibold", `health-text-${s.healthLevel}`)}>
+                  {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
+                </span>
+                <span
+                  className={cn(
+                    "text-[10px]",
+                    s.lossPercent >= 5
+                      ? "text-bad"
+                      : s.lossPercent > 1
+                        ? "text-warn"
+                        : "text-fg-subtle"
+                  )}
+                >
+                  {s.lossPercent.toFixed(1)}%
+                </span>
+              </div>
+              <PingBarStrip slot={s} kind="latency" size="hairline" />
+            </div>
           ))
         ) : (
           <span className="text-[11px] text-fg-subtle">-</span>
