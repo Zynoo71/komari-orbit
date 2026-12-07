@@ -1,0 +1,42 @@
+# Komari Orbit
+
+A lightweight, luminous glass theme for [Komari Monitor](https://github.com/komari-monitor/komari) (v1.3.0+), featuring:
+
+- **Zero-flash online state**: Parallel WebSocket bootstrap + `syncing / online / offline` tri-state + short-TTL session continuity so refreshing the page never flashes all nodes offline.
+- **Luminous Vector Globe + Ping Arcs**: Built with `d3-geo` (orthographic projection) + `world-atlas` TopoJSON + HiDPI Canvas 2D. Lightweight, WebGL-free, light/dark adaptive, with animated great-circle ping arcs colored by real latency/packet loss and bidirectional node focus.
+- **Per-node Configurable Ping (up to 3 slots)**: Breaks free from hardcoded carrier slots. Supports auto-selection, global keyword/regex rules, custom labels/colors/thresholds/time windows (`1h`–`24h`), latency aggregation (`latest` / `avg` / `p95`), and per-node override drawer with one-click JSON export for Komari admin `theme_settings`.
+
+## Development
+
+```bash
+bun install
+
+# Preview locally with built-in mock nodes & ping arcs
+bun run dev
+
+# Proxy live Komari instance for real-data development
+VITE_KOMARI_TARGET=https://your-komari.example.com bun run dev
+```
+
+## Build & Package
+
+```bash
+bun run build
+```
+
+Outputs:
+- `dist/` — static SPA assets
+- `release/komari-theme-orbit-v*.zip` — uploadable Komari theme package (`komari-theme.json`, `preview.png`, `dist/`)
+
+Upload the zip in Komari Admin: **Theme -> Upload ZIP -> Enable**.
+
+## Compatibility
+
+- Target Komari version: **1.3.0+**
+- Data endpoints: `/api/rpc2`, `/api/clients` (WebSocket)
+- Admin/terminal paths (`/admin`, `/terminal`) are left untouched for Komari core.
+- Retains `Powered by Komari Monitor.` in footer.
+
+## License
+
+MIT
