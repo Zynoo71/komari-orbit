@@ -1254,13 +1254,7 @@ export function OrbitGlobe({
                       className="orbit-well rounded-xl px-3 py-2"
                     >
                       <div className="flex items-center justify-between gap-1 text-[11px] text-fg-muted">
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <i
-                            className="size-1.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: slot.color }}
-                          />
-                          <span className="truncate">{slot.label}</span>
-                        </span>
+                        <span className="truncate font-medium">{slot.label}</span>
                         <span className="shrink-0 text-[10.5px] text-fg-subtle">
                           {slot.targetLabel}
                         </span>
@@ -1276,7 +1270,16 @@ export function OrbitGlobe({
                             ? `${Math.round(slot.latencyMs)} ms`
                             : "-"}
                         </span>
-                        <span className="text-[11px] text-fg-muted">
+                        <span
+                          className={cn(
+                            "text-[11px]",
+                            slot.lossPercent >= 5
+                              ? "text-bad"
+                              : slot.lossPercent > 1
+                                ? "text-warn"
+                                : "text-fg-subtle"
+                          )}
+                        >
                           {slot.lossPercent.toFixed(1)}%
                         </span>
                       </div>
