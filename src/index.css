@@ -115,7 +115,7 @@ body {
   background-image:
     radial-gradient(60rem 34rem at 18% -12%, var(--bg-glow-a), transparent 65%),
     radial-gradient(54rem 30rem at 85% -6%, var(--bg-glow-b), transparent 65%);
-  background-attachment: fixed;
+  background-repeat: no-repeat;
 }
 
 #theme-background {
@@ -151,7 +151,8 @@ body {
     transform 180ms ease, box-shadow 180ms ease;
 }
 
-html[data-blur="on"] .orbit-glass {
+/* Only run expensive GPU backdrop blur when a custom background image is actually present */
+html[data-blur="on"][data-has-bg="on"] .orbit-glass {
   -webkit-backdrop-filter: blur(18px) saturate(1.35);
   backdrop-filter: blur(18px) saturate(1.35);
 }

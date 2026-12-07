@@ -289,6 +289,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     root.dataset.blur = settings.enableBlur ? "on" : "off";
 
     const bg = resolveBackground(settings.backgroundImage, resolvedTheme === "dark");
+    root.dataset.hasBg = bg ? "on" : "off";
     const el = document.getElementById("theme-background");
     if (el) {
       if (bg) {
