@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Komari Orbit</title>
+    <link rel="icon" href="/favicon.ico" />
+    <script>
+      (function () {
+        try {
+          var key = "komari-orbit-appearance";
+          var stored = localStorage.getItem(key);
+          var dark =
+            stored === "dark" ||
+            (!stored || stored === "system"
+              ? window.matchMedia("(prefers-color-scheme: dark)").matches
+              : false);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="theme-background" aria-hidden="true"></div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

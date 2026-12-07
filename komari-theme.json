@@ -1,0 +1,179 @@
+{
+  "name": "Komari Orbit",
+  "short": "orbit",
+  "description": "深空微光玻璃主题：矢量地球与 Ping 延迟飞线、零闪烁在线状态同步、单机最多 3 条高度可配置延迟/丢包检测。",
+  "version": "0.1.0",
+  "author": "zynoo",
+  "url": "https://github.com/zynoo/komari-orbit",
+  "preview": "preview.png",
+  "configuration": {
+    "type": "managed",
+    "icon": "Globe",
+    "name": {
+      "zh-CN": "Orbit 主题设置",
+      "en": "Orbit Theme Settings"
+    },
+    "data": [
+      {
+        "name": {
+          "zh-CN": "基础外观",
+          "en": "Appearance"
+        },
+        "type": "title"
+      },
+      {
+        "key": "defaultAppearance",
+        "name": {
+          "zh-CN": "默认主题模式",
+          "en": "Default Appearance"
+        },
+        "type": "select",
+        "options": "dark,system,light",
+        "default": "dark",
+        "help": {
+          "zh-CN": "dark 深空微光（推荐）；light 雾白瓷光；system 跟随系统。用户本地切换会覆盖默认值。",
+          "en": "dark (recommended), light, or follow OS."
+        }
+      },
+      {
+        "key": "enableBlur",
+        "name": {
+          "zh-CN": "启用磨砂玻璃效果",
+          "en": "Enable Glass Blur"
+        },
+        "type": "switch",
+        "default": true
+      },
+      {
+        "key": "backgroundImage",
+        "name": {
+          "zh-CN": "自定义背景图 URL",
+          "en": "Background Image URL"
+        },
+        "type": "string",
+        "default": "",
+        "help": {
+          "zh-CN": "可选，支持用 | 分隔浅色/深色背景，例如 light.jpg|dark.jpg",
+          "en": "Optional; separate light|dark URLs with |"
+        }
+      },
+      {
+        "key": "assetCurrency",
+        "name": {
+          "zh-CN": "资产折算币种",
+          "en": "Asset Currency"
+        },
+        "type": "select",
+        "options": "CNY,USD,HKD,EUR,GBP,JPY,RUB,CHF,INR,VND,THB,CAD",
+        "default": "CNY"
+      },
+      {
+        "name": {
+          "zh-CN": "矢量地球与 Ping 飞线",
+          "en": "Vector Globe & Ping Arcs"
+        },
+        "type": "title"
+      },
+      {
+        "key": "showGlobe",
+        "name": {
+          "zh-CN": "显示矢量微光地球",
+          "en": "Show Vector Globe"
+        },
+        "type": "switch",
+        "default": true
+      },
+      {
+        "key": "globeAutoRotate",
+        "name": {
+          "zh-CN": "地球自动缓慢旋转",
+          "en": "Globe Auto Rotate"
+        },
+        "type": "switch",
+        "default": true
+      },
+      {
+        "key": "globeDefaultHub",
+        "name": {
+          "zh-CN": "默认观测锚点城市",
+          "en": "Default Observer Hub"
+        },
+        "type": "string",
+        "default": "上海",
+        "help": {
+          "zh-CN": "当某个 Ping 任务名中未识别出目标城市时，飞线自动连向此锚点（如 上海、北京、广州、香港、东京、新加坡 等）。",
+          "en": "Fallback arc destination when a ping task name does not specify a city."
+        }
+      },
+      {
+        "name": {
+          "zh-CN": "延迟与丢包检测（单机最多 3 条）",
+          "en": "Ping & Loss Monitoring (Max 3 per Node)"
+        },
+        "type": "title"
+      },
+      {
+        "key": "pingWindowHours",
+        "name": {
+          "zh-CN": "卡片延迟统计时间窗（小时）",
+          "en": "Ping Window (Hours)"
+        },
+        "type": "select",
+        "options": "1,3,6,12,24",
+        "default": "1"
+      },
+      {
+        "key": "pingMetricMode",
+        "name": {
+          "zh-CN": "卡片延迟数值口径",
+          "en": "Latency Metric Mode"
+        },
+        "type": "select",
+        "options": "latest,avg,p95",
+        "default": "latest",
+        "help": {
+          "zh-CN": "latest 最新一次有效采样；avg 窗口均值；p95 窗口 95 分位。",
+          "en": "latest sample, window average, or P95."
+        }
+      },
+      {
+        "key": "pingRulesJson",
+        "name": {
+          "zh-CN": "自定义 Ping 规则与单机配置（JSON）",
+          "en": "Custom Ping Rules & Per-Node Config (JSON)"
+        },
+        "type": "string",
+        "default": "",
+        "help": {
+          "zh-CN": "可在页面右上角「Ping 配置」抽屉可视化调整每台机器的最多 3 条检测项、简称、颜色、目标城市与告警阈值，然后一键复制 JSON 粘贴到此处对所有访客生效。",
+          "en": "Configure rules & per-node slots visually in the UI drawer and paste the exported JSON here."
+        }
+      },
+      {
+        "name": {
+          "zh-CN": "总览统计条",
+          "en": "Overview Bar"
+        },
+        "type": "title"
+      },
+      {
+        "key": "showStatsBar",
+        "name": {
+          "zh-CN": "显示总览统计条",
+          "en": "Show Overview Bar"
+        },
+        "type": "switch",
+        "default": true
+      },
+      {
+        "key": "showAssets",
+        "name": {
+          "zh-CN": "显示资产统计",
+          "en": "Show Asset Summary"
+        },
+        "type": "switch",
+        "default": true
+      }
+    ]
+  }
+}
