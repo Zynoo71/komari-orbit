@@ -9,24 +9,22 @@ import { PingConfigDrawer } from "@/components/PingConfigDrawer";
 function Shell() {
   const { route } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerNodeUuid, setDrawerNodeUuid] = useState<string | undefined>(
-    undefined
-  );
+  const [drawerNodeUuid, setDrawerNodeUuid] = useState<string | null>(null);
 
-  const openPingConfig = (nodeUuid?: string) => {
+  const openPingConfig = (nodeUuid: string) => {
     setDrawerNodeUuid(nodeUuid);
     setDrawerOpen(true);
   };
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Header onOpenPingConfig={openPingConfig} />
+      <Header />
 
       <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pt-3 pb-2 sm:px-6 lg:px-8">
         {route.name === "instance" ? (
           <InstancePage uuid={route.uuid} onOpenPingConfig={openPingConfig} />
         ) : (
-          <HomePage onOpenPingConfig={openPingConfig} />
+          <HomePage />
         )}
       </main>
 
@@ -34,7 +32,7 @@ function Shell() {
 
       <PingConfigDrawer
         open={drawerOpen}
-        initialNodeUuid={drawerNodeUuid}
+        nodeUuid={drawerNodeUuid}
         onClose={() => setDrawerOpen(false)}
       />
     </div>

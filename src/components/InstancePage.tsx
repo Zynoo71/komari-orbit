@@ -54,7 +54,15 @@ export function InstancePage({
   uuid: string;
   onOpenPingConfig: (nodeUuid: string) => void;
 }) {
-  const { nodes, pingBundles, isAdmin, goHome, resolvedTheme } = useApp();
+  const {
+    nodes,
+    pingBundles,
+    pingRefreshNonce,
+    hasLocalPingOverride,
+    isAdmin,
+    goHome,
+    resolvedTheme,
+  } = useApp();
   const node = nodes.find((n) => n.uuid === uuid);
   const bundle = pingBundles[uuid];
 
@@ -92,7 +100,7 @@ export function InstancePage({
     return () => {
       cancelled = true;
     };
-  }, [uuid, hours]);
+  }, [uuid, hours, pingRefreshNonce]);
 
   const loadSeries = useMemo(() => {
     if (!node) return [];
@@ -213,7 +221,10 @@ export function InstancePage({
               className="orbit-btn px-3 py-1.5 text-xs"
             >
               <SlidersHorizontal className="size-3.5 text-[var(--accent)]" />
-              定制该机 Ping
+              Ping 配置
+              {hasLocalPingOverride ? (
+                <span className="size-1.5 rounded-full bg-warn" title="有未保存展示修改" />
+              ) : null}
             </button>
           ) : null}
         </div>
