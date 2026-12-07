@@ -386,7 +386,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cached?.metricStats ?? [],
         pingConfig,
         settings.globeDefaultHub,
-        pingLoadingSet.has(node.uuid) && !cached
+        pingLoadingSet.has(node.uuid) && !cached,
+        nodes
       );
     }
     return out;

@@ -56,6 +56,8 @@ interface GlobeNodePoint {
 interface PrecomputedArc {
   id: string;
   nodeUuid: string;
+  targetKind: "external" | "node";
+  targetNodeUuid?: string;
   label: string;
   latencyMs: number | null;
   lossPercent: number;
@@ -338,6 +340,8 @@ export function OrbitGlobe({
           arcs.push({
             id: `${node.uuid}:${slot.taskId}`,
             nodeUuid: node.uuid,
+            targetKind: slot.targetKind,
+            targetNodeUuid: slot.targetNodeUuid,
             label: slot.label,
             latencyMs: slot.latencyMs,
             lossPercent: slot.lossPercent,
@@ -391,6 +395,8 @@ export function OrbitGlobe({
             arcs.push({
               id: `${node.uuid}:${slot.taskId}`,
               nodeUuid: node.uuid,
+              targetKind: slot.targetKind,
+              targetNodeUuid: slot.targetNodeUuid,
               label: slot.label,
               latencyMs: slot.latencyMs,
               lossPercent: slot.lossPercent,
@@ -833,7 +839,8 @@ export function OrbitGlobe({
               ctx.fill();
             }
 
-            const text = `${arc.label} ${
+            const prefix = arc.targetKind === "node" ? "↗ " : "";
+            const text = `${prefix}${arc.label} ${
               arc.latencyMs !== null ? `${Math.round(arc.latencyMs)}ms` : "-"
             }`;
             const w = ctx.measureText(text).width + 12;
@@ -868,7 +875,16 @@ export function OrbitGlobe({
         }
       }
 
-      // 7. Server beacons
+      // 7. Server beacons (also softly highlight target peer nodes for active Node-to-Node ping links)
+      const focusedPeerUuids = new Set<string>();
+      if (focusId) {
+        for (let a = 0; a < arcs.length; a++) {
+          if (arcs[a].nodeUuid === focusId && arcs[a].targetNodeUuid) {
+            focusedPeerUuids.add(arcs[a].targetNodeUuid as string);
+          }
+        }
+      }
+
       ctx.globalAlpha = 1;
       const hits: ProjectedHit[] = [];
 
@@ -892,31 +908,46 @@ export function OrbitGlobe({
         });
 
         const isFocused = focusId === pt.node.uuid;
+        const isPeerTarget = !isFocused && focusedPeerUuids.has(pt.node.uuid);
         const dotColor =
           pt.node.presence === "offline"
             ? dark
               ? "#fb7185"
               : "#e11d48"
-            : dark
-              ? "#2dd49f"
-              : "#059669";
+            : isPeerTarget
+              ? dark
+                ? "#38bdf8"
+                : "#0284c7"
+              : dark
+                ? "#2dd49f"
+                : "#059669";
 
         const pulse = (Math.sin(t * 2.2 + pt.phase) + 1) * 0.5;
 
         ctx.beginPath();
-        ctx.arc(x, y, isFocused ? 9 + pulse * 3.6 : 5 + pulse * 2.2, 0, Math.PI * 2);
+        ctx.arc(
+          x,
+          y,
+          isFocused
+            ? 9 + pulse * 3.6
+            : isPeerTarget
+              ? 7.2 + pulse * 3.0
+              : 5 + pulse * 2.2,
+          0,
+          Math.PI * 2
+        );
         ctx.fillStyle = dotColor;
-        ctx.globalAlpha = isFocused ? 0.28 : 0.14;
+        ctx.globalAlpha = isFocused ? 0.28 : isPeerTarget ? 0.24 : 0.14;
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(x, y, isFocused ? 4.0 : 2.9, 0, Math.PI * 2);
+        ctx.arc(x, y, isFocused ? 4.0 : isPeerTarget ? 3.5 : 2.9, 0, Math.PI * 2);
         ctx.fillStyle = dotColor;
         ctx.globalAlpha = 0.96;
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(x, y, isFocused ? 1.6 : 1.1, 0, Math.PI * 2);
+        ctx.arc(x, y, isFocused ? 1.6 : isPeerTarget ? 1.4 : 1.1, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
         ctx.globalAlpha = 0.92;
         ctx.fill();
@@ -1254,10 +1285,24 @@ export function OrbitGlobe({
                       className="orbit-well rounded-xl px-3 py-2"
                     >
                       <div className="flex items-center justify-between gap-1 text-[11px] text-fg-muted">
-                        <span className="truncate font-medium">{slot.label}</span>
-                        <span className="shrink-0 text-[10.5px] text-fg-subtle">
-                          {slot.targetLabel}
+                        <span className="truncate font-medium">
+                          {slot.targetKind === "node" ? "↗ " : ""}
+                          {slot.label}
                         </span>
+                        {slot.targetKind === "node" && slot.targetNodeUuid ? (
+                          <button
+                            type="button"
+                            onClick={() => setFocusedNodeUuid(slot.targetNodeUuid ?? null)}
+                            className="shrink-0 truncate text-[10.5px] text-info hover:underline"
+                            title={`跳转到目标节点 ${slot.targetLabel}`}
+                          >
+                            {slot.targetLabel}
+                          </button>
+                        ) : (
+                          <span className="shrink-0 text-[10.5px] text-fg-subtle">
+                            {slot.targetLabel}
+                          </span>
+                        )}
                       </div>
                       <div className="mt-1 flex items-baseline justify-between gap-1 tabular-nums">
                         <span

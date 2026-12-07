@@ -1,9 +1,10 @@
-import { resolvePingTargetGeo } from "./geo";
+import { resolveNodeGeo, resolvePingTargetGeo } from "./geo";
 import {
   getEffectiveThresholds,
   selectPingTasksForNode,
 } from "./ping-config";
 import type {
+  NodeData,
   NodePingBundle,
   OrbitPingConfig,
   PingBucketBar,
@@ -137,6 +138,35 @@ function pickPrimaryLatency(
   return latest;
 }
 
+function findMatchedPeerNode(
+  selfUuid: string,
+  taskName: string,
+  explicitNodeUuid: string | undefined,
+  allNodes: Pick<NodeData, "uuid" | "name" | "region" | "group" | "tags">[]
+) {
+  if (explicitNodeUuid) {
+    const exact = allNodes.find(
+      (n) => n.uuid === explicitNodeUuid || n.name === explicitNodeUuid
+    );
+    if (exact && exact.uuid !== selfUuid) return exact;
+  }
+
+  // Auto-detect when a Komari ping task name contains another monitored node's name
+  const lowerTask = taskName.toLowerCase();
+  let best: (typeof allNodes)[number] | null = null;
+  for (const candidate of allNodes) {
+    if (candidate.uuid === selfUuid) continue;
+    const cname = candidate.name.trim().toLowerCase();
+    if (cname.length < 3) continue;
+    if (lowerTask.includes(cname)) {
+      if (!best || cname.length > best.name.length) {
+        best = candidate;
+      }
+    }
+  }
+  return best;
+}
+
 export function computeNodePingBundle(
   uuid: string,
   nodeName: string,
@@ -144,7 +174,8 @@ export function computeNodePingBundle(
   metricStats: PingMetricTaskStats[],
   config: OrbitPingConfig,
   defaultHub: string,
-  loading: boolean
+  loading: boolean,
+  allNodes: Pick<NodeData, "uuid" | "name" | "region" | "group" | "tags">[] = []
 ): NodePingBundle {
   if (!history) {
     return {
@@ -204,7 +235,18 @@ export function computeNodePingBundle(
       ? ((records.length - valid.length) / records.length) * 100
       : 0;
     const lossPercent = exactLossMap.get(plan.task.id) ?? computedLoss;
-    const geo = resolvePingTargetGeo(plan.task.name, plan.targetGeo, defaultHub);
+
+    const peerNode = findMatchedPeerNode(
+      uuid,
+      plan.task.name,
+      plan.targetNodeUuid,
+      allNodes
+    );
+
+    const targetKind: "external" | "node" = peerNode ? "node" : "external";
+    const geo = peerNode
+      ? resolveNodeGeo(peerNode)
+      : resolvePingTargetGeo(plan.task.name, plan.targetGeo, defaultHub);
 
     return {
       taskId: plan.task.id,
@@ -218,8 +260,10 @@ export function computeNodePingBundle(
       lossPercent,
       healthLevel: evaluateHealthLevel(latencyMs, lossPercent, thresholds),
       bars: buildBuckets(records, thresholds),
+      targetKind,
+      targetNodeUuid: peerNode?.uuid,
       targetCoord: geo.coord,
-      targetLabel: geo.label,
+      targetLabel: peerNode ? peerNode.name : geo.label,
     };
   });
 

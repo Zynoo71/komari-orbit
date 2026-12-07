@@ -231,9 +231,9 @@ const MOCK_TASKS_BY_NODE: Record<
   ],
   "mock-sg-01": [
     { id: 301, name: "广州移动", baseMs: 45, jitter: 6, lossRate: 0.006 },
-    { id: 302, name: "上海电信", baseMs: 82, jitter: 12, lossRate: 0.015 },
-    { id: 303, name: "香港 HK", baseMs: 36, jitter: 3, lossRate: 0 },
-    { id: 304, name: "法兰克福 DE", baseMs: 164, jitter: 10, lossRate: 0.003 },
+    { id: 302, name: "→ HK-TKO-CN2", baseMs: 34, jitter: 3, lossRate: 0 },
+    { id: 303, name: "→ JP-Tokyo-IIJ", baseMs: 69, jitter: 4, lossRate: 0.002 },
+    { id: 304, name: "→ DE-Frankfurt-Core", baseMs: 164, jitter: 10, lossRate: 0.003 },
   ],
   "mock-us-lax": [
     { id: 401, name: "上海电信", baseMs: 142, jitter: 11, lossRate: 0.012 },

@@ -219,7 +219,10 @@ export interface NodePingSlotOverride {
   taskName?: string;
   label?: string;
   color?: string;
+  /** External city/country or "lat,lon" */
   targetGeo?: string;
+  /** Target another monitored node in Komari (Node-to-Node transit link) */
+  targetNodeUuid?: string;
 }
 
 export interface NodePingOverride {
@@ -259,6 +262,8 @@ export interface ResolvedPingSlot {
   lossPercent: number;
   healthLevel: 0 | 1 | 2 | 3 | 4;
   bars: PingBucketBar[];
+  targetKind: "external" | "node";
+  targetNodeUuid?: string;
   targetCoord: [number, number];
   targetLabel: string;
 }
