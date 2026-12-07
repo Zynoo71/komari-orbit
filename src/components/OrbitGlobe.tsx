@@ -841,13 +841,16 @@ export function OrbitGlobe() {
             : 0.32
           : 0.06;
         ctx.lineWidth = isFocusedArc && focusId ? 1.5 : 1.0;
-        if (arc.lossPercent >= 5) ctx.setLineDash([4, 4]);
         ctx.stroke();
-        if (arc.lossPercent >= 5) ctx.setLineDash([]);
 
         if (isFocusedArc) {
           const headProgress = (t * arc.speed + arc.phaseOffset) % 1;
           const trailSpan = arc.trailSpan;
+          // High-loss routes stay smooth solid arcs; express instability via subtle pulse fade instead of jagged dashes
+          const lossPulse =
+            arc.lossPercent >= 5
+              ? 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(t * 7.5 + arc.phaseOffset * 12))
+              : 1;
 
           const sampleAt = (u: number): [number, number, number] => {
             const wrapped = arc.isLocalLoop
@@ -881,7 +884,7 @@ export function OrbitGlobe() {
             ctx.moveTo(x0, y0);
             ctx.lineTo(x1, y1);
             ctx.strokeStyle = arcColor;
-            ctx.globalAlpha = fade * fade * (focusId ? 0.92 : 0.65);
+            ctx.globalAlpha = fade * fade * (focusId ? 0.92 : 0.65) * lossPulse;
             ctx.lineWidth = (focusId ? 2.4 : 1.75) * (0.3 + 0.7 * fade);
             ctx.stroke();
           }
@@ -891,13 +894,13 @@ export function OrbitGlobe() {
             ctx.beginPath();
             ctx.arc(hx, hy, focusId ? 4.8 : 3.4, 0, Math.PI * 2);
             ctx.fillStyle = arcColor;
-            ctx.globalAlpha = focusId ? 0.28 : 0.18;
+            ctx.globalAlpha = (focusId ? 0.28 : 0.18) * lossPulse;
             ctx.fill();
 
             ctx.beginPath();
             ctx.arc(hx, hy, focusId ? 1.9 : 1.4, 0, Math.PI * 2);
             ctx.fillStyle = dark ? "#ffffff" : arcColor;
-            ctx.globalAlpha = focusId ? 0.98 : 0.85;
+            ctx.globalAlpha = (focusId ? 0.98 : 0.85) * lossPulse;
             ctx.fill();
           }
 
@@ -939,9 +942,11 @@ export function OrbitGlobe() {
               }
 
               const prefix = arc.targetKind === "node" ? "↗ " : "";
+              const lossSuffix =
+                arc.lossPercent >= 5 ? ` · ${arc.lossPercent.toFixed(1)}%` : "";
               const text = `${prefix}${arc.label} ${
                 arc.latencyMs !== null ? `${Math.round(arc.latencyMs)}ms` : "-"
-              }`;
+              }${lossSuffix}`;
               const w = ctx.measureText(text).width + 14;
               const h = 18;
 
