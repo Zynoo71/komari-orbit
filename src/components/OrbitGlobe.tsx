@@ -574,8 +574,43 @@ export function OrbitGlobe() {
     ro.observe(container);
 
     let lastNow = performance.now();
+    let tabVisible = document.visibilityState === "visible";
+    let inViewport = true;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const scheduleNext = () => {
+      if (rafId !== 0 || !tabVisible || !inViewport) return;
+      lastNow = performance.now();
+      rafId = requestAnimationFrame(draw);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      tabVisible = document.visibilityState === "visible";
+      if (tabVisible && inViewport) scheduleNext();
+      else stopLoop();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        inViewport = Boolean(entries[0]?.isIntersecting);
+        if (inViewport && tabVisible) scheduleNext();
+        else stopLoop();
+      },
+      { threshold: 0.02 }
+    );
+    io.observe(container);
 
     const draw = (nowMs: number) => {
+      rafId = 0;
+      if (!tabVisible || !inViewport) return;
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastNow) / 1000));
       lastNow = nowMs;
       const t = nowMs * 0.001;
@@ -608,7 +643,7 @@ export function OrbitGlobe() {
             velocityRef.current = [vel[0] * damping, vel[1] * damping];
           } else {
             velocityRef.current = [0, 0];
-            if (autoRotateRef.current && !hoveredUuidRef.current) {
+            if (autoRotateRef.current && !hoveredUuidRef.current && !reducedMotion) {
               rotationRef.current = [
                 (rotationRef.current[0] - 7.0 * dt) % 360,
                 rotationRef.current[1],
@@ -1007,12 +1042,16 @@ export function OrbitGlobe() {
 
       projectedHitsRef.current = hits;
       ctx.restore();
-      rafId = requestAnimationFrame(draw);
+      if (tabVisible && inViewport) {
+        rafId = requestAnimationFrame(draw);
+      }
     };
 
-    rafId = requestAnimationFrame(draw);
+    scheduleNext();
     return () => {
-      cancelAnimationFrame(rafId);
+      stopLoop();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      io.disconnect();
       ro.disconnect();
     };
   }, [settings.showGlobe]);

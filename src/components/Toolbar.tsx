@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   ArrowUpDown,
   Grid3X3,
@@ -56,6 +57,30 @@ export function Toolbar({
   onCardLayoutChange: (value: CardLayout) => void;
   totalMatched: number;
 }) {
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.key === "/" && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
+        if (search) onSearchChange("");
+        searchInputRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [search, onSearchChange]);
+
   return (
     <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
       {/* Left: Minimal text tabs */}
@@ -95,6 +120,7 @@ export function Toolbar({
         <label className="relative flex min-w-[150px] flex-1 items-center sm:w-44 sm:flex-initial">
           <Search className="pointer-events-none absolute left-2.5 size-3.5 text-fg-subtle" />
           <input
+            ref={searchInputRef}
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
@@ -110,7 +136,11 @@ export function Toolbar({
             >
               <X className="size-3.5" />
             </button>
-          ) : null}
+          ) : (
+            <kbd className="pointer-events-none absolute right-2 hidden rounded border border-[var(--border)] px-1 text-[10px] font-mono text-fg-subtle sm:inline">
+              /
+            </kbd>
+          )}
         </label>
 
         <div className="flex items-center rounded-lg bg-[var(--well)] p-0.5 text-xs">

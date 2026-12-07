@@ -1,5 +1,7 @@
 # Komari Orbit
 
+![Komari Orbit Preview](public/preview.png)
+
 A lightweight, luminous glass theme for [Komari Monitor](https://github.com/komari-monitor/komari) (v1.3.0+), featuring:
 
 - **Zero-flash online state**: Parallel WebSocket bootstrap + `syncing / online / offline` tri-state + short-TTL session continuity so refreshing the page never flashes all nodes offline.
