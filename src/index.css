@@ -260,28 +260,39 @@ html[data-blur="off"] .orbit-glass {
   border-color: var(--border);
 }
 
-/* Health levels shared by ping bars & globe arcs */
+/* Health levels shared by ping bars & globe arcs — calmed for long-viewing comfort */
 .health-bg-0 {
-  background-color: color-mix(in srgb, var(--fg-subtle) 24%, transparent);
+  background-color: color-mix(in srgb, var(--fg-subtle) 20%, transparent);
 }
 .health-bg-1 {
-  background-color: var(--ok);
+  background-color: color-mix(in srgb, var(--ok) 62%, transparent);
 }
 .health-bg-2 {
-  background-color: var(--warn);
+  background-color: color-mix(in srgb, var(--warn) 68%, transparent);
 }
 .health-bg-3 {
-  background-color: var(--high);
+  background-color: color-mix(in srgb, var(--high) 76%, transparent);
 }
 .health-bg-4 {
-  background-color: var(--bad);
+  background-color: color-mix(in srgb, var(--bad) 80%, transparent);
+}
+
+.ping-strip:hover .ping-bar {
+  opacity: 0.45;
+}
+.ping-strip .ping-bar {
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.ping-strip .ping-bar:hover {
+  opacity: 1 !important;
+  transform: scaleY(1.22);
 }
 
 .health-text-0 {
   color: var(--fg-subtle);
 }
 .health-text-1 {
-  color: var(--ok);
+  color: var(--fg);
 }
 .health-text-2 {
   color: var(--warn);
