@@ -137,7 +137,7 @@ export function HomePage({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {settings.showGlobe ? <OrbitGlobe /> : <StatsBar />}
 
       <Toolbar
@@ -166,7 +166,7 @@ export function HomePage({
         ) : cardLayout === "compact" ? (
           <div
             key="layout-compact"
-            className="orbit-view-enter grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+            className="orbit-view-enter grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
           >
             {filteredNodes.map((node) => (
               <CompactNodeCard

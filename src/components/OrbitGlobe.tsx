@@ -590,7 +590,7 @@ export function OrbitGlobe() {
     const resize = () => {
       const rect = container.getBoundingClientRect();
       const nextW = Math.max(240, Math.floor(rect.width));
-      const nextH = Math.max(220, Math.floor(rect.height));
+      const nextH = Math.max(196, Math.floor(rect.height));
       const nextDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       if (nextW === width && nextH === height && nextDpr === dpr && canvas.width > 0) {
         return;
@@ -729,7 +729,7 @@ export function OrbitGlobe() {
 
       const cx = width * 0.5;
       const cy = height * 0.51;
-      const baseRadius = Math.min(width * 0.41, height * 0.42);
+      const baseRadius = Math.min(width * 0.41, height * 0.435);
       const radius = baseRadius * zoomRef.current;
       const rot = rotationRef.current;
 
@@ -1266,7 +1266,7 @@ export function OrbitGlobe() {
         {/* Left: Seamless Floating Luminous Vector Globe */}
         <div
           ref={containerRef}
-          className="relative h-[245px] w-full select-none sm:h-[272px]"
+          className="relative h-[200px] w-full select-none sm:h-[208px]"
         >
           <div className="pointer-events-none absolute left-5 top-4 z-10 flex max-w-[75%] items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle">
             <span className="size-1.5 shrink-0 rounded-full bg-ok" />
@@ -1361,14 +1361,14 @@ export function OrbitGlobe() {
 
         {/* Right: Pure Global Cluster Overview (no duplicate single-node block) */}
         {settings.showStatsBar ? (
-          <div className="flex flex-col justify-center border-t border-[var(--border)] px-6 py-5 sm:px-8 lg:border-l lg:border-t-0">
-            <div className="grid grid-cols-2 gap-x-8 gap-y-6">
+          <div className="flex flex-col justify-center border-t border-[var(--border)] px-6 py-3.5 sm:px-8 lg:border-l lg:border-t-0">
+            <div className="grid grid-cols-2 gap-x-8 gap-y-3.5">
               <div>
                 <div className="text-xs text-fg-muted">在线节点</div>
-                <div className="mt-1.5 flex items-baseline gap-1.5">
+                <div className="mt-1 flex items-baseline gap-1.5">
                   <span
                     className={cn(
-                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums transition-colors duration-400 sm:text-[30px]",
+                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums transition-colors duration-400 sm:text-[26px]",
                       !overview.liveReady && overview.online === 0
                         ? "text-info text-lg sm:text-xl"
                         : "text-ok"
@@ -1384,7 +1384,7 @@ export function OrbitGlobe() {
                     / {overview.total}
                   </span>
                 </div>
-                <div className="mt-1.5 text-[11.5px] text-fg-muted">
+                <div className="mt-1 text-[11px] text-fg-muted">
                   {!overview.liveReady && overview.syncing > 0
                     ? "正在建立实时连接"
                     : overview.offline > 0
@@ -1395,13 +1395,13 @@ export function OrbitGlobe() {
 
               <div>
                 <div className="text-xs text-fg-muted">实时带宽</div>
-                <div className="mt-1.5 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]">
+                <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[25px]">
                   <AnimatedNumber
                     value={overview.speedUp + overview.speedDown}
                     format={formatBytesPerSecond}
                   />
                 </div>
-                <div className="mt-1.5 flex items-center gap-3 text-[11.5px] tabular-nums">
+                <div className="mt-1 flex items-center gap-3 text-[11px] tabular-nums">
                   <span className="inline-flex items-center gap-0.5 text-ok">
                     <ArrowUp className="size-3" />
                     <AnimatedNumber value={overview.speedUp} format={formatBytesPerSecond} />
@@ -1415,15 +1415,15 @@ export function OrbitGlobe() {
 
               <div>
                 <div className="text-xs text-fg-muted">累计流量</div>
-                <div className="mt-1.5 flex items-baseline gap-1">
+                <div className="mt-1 flex items-baseline gap-1">
                   <AnimatedNumber
                     value={overview.trafficTotal}
                     format={(v) => formatBytesInUnit(Math.max(0, v), traffic.unit)}
-                    className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]"
+                    className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[25px]"
                   />
                   <span className="text-xs text-fg-subtle">{traffic.unit}</span>
                 </div>
-                <div className="mt-1.5 flex items-center gap-3 text-[11.5px] text-fg-muted tabular-nums">
+                <div className="mt-1 flex items-center gap-3 text-[11px] text-fg-muted tabular-nums">
                   <span>
                     ↑ <AnimatedNumber value={overview.trafficUp} format={formatBytes} />
                   </span>
@@ -1436,13 +1436,13 @@ export function OrbitGlobe() {
               {settings.showAssets ? (
                 <div>
                   <div className="text-xs text-fg-muted">节点资产</div>
-                  <div className="mt-1.5 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]">
+                  <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[25px]">
                     <AnimatedNumber
                       value={overview.totalValue}
                       format={(v) => formatMoney(v, overview.currency)}
                     />
                   </div>
-                  <div className="mt-1.5 truncate text-[11.5px] text-fg-muted tabular-nums">
+                  <div className="mt-1 truncate text-[11px] text-fg-muted tabular-nums">
                     剩余{" "}
                     <AnimatedNumber
                       value={overview.remainingValue}
