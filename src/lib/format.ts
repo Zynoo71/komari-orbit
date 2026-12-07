@@ -27,6 +27,14 @@ export function formatBytesSplit(bytes: number): { value: string; unit: string }
   return { value, unit: BYTE_UNITS[unitIndex] };
 }
 
+export function formatBytesInUnit(bytes: number, unit: string): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0";
+  const idx = BYTE_UNITS.indexOf(unit as (typeof BYTE_UNITS)[number]);
+  if (idx < 0) return formatBytesSplit(bytes).value;
+  const size = bytes / 1024 ** idx;
+  return size >= 100 ? size.toFixed(0) : size >= 10 ? size.toFixed(1) : size.toFixed(2);
+}
+
 export function formatBytes(bytes: number): string {
   const { value, unit } = formatBytesSplit(bytes);
   return `${value} ${unit}`;

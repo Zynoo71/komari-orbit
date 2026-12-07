@@ -21,12 +21,16 @@ import { formatMoney } from "@/lib/billing";
 import { cn } from "@/lib/cn";
 import {
   formatBytes,
+  formatBytesInUnit,
   formatBytesPerSecond,
   formatBytesSplit,
 } from "@/lib/format";
 import { resolveNodeGeo } from "@/lib/geo";
 import { healthLevelToHex } from "@/lib/ping-stats";
 import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
+import { AnimatedNumber } from "./AnimatedNumber";
+
+const fmtInt = (v: number) => String(Math.max(0, Math.round(v)));
 
 const DEG = Math.PI / 180;
 const ARC_STEPS = 48;
@@ -1364,15 +1368,17 @@ export function OrbitGlobe() {
                 <div className="mt-1.5 flex items-baseline gap-1.5">
                   <span
                     className={cn(
-                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[30px]",
+                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums transition-colors duration-400 sm:text-[30px]",
                       !overview.liveReady && overview.online === 0
                         ? "text-info text-lg sm:text-xl"
                         : "text-ok"
                     )}
                   >
-                    {!overview.liveReady && overview.online === 0
-                      ? "同步中"
-                      : overview.online}
+                    {!overview.liveReady && overview.online === 0 ? (
+                      "同步中"
+                    ) : (
+                      <AnimatedNumber value={overview.online} format={fmtInt} duration={420} />
+                    )}
                   </span>
                   <span className="text-xs text-fg-subtle tabular-nums">
                     / {overview.total}
@@ -1390,16 +1396,19 @@ export function OrbitGlobe() {
               <div>
                 <div className="text-xs text-fg-muted">实时带宽</div>
                 <div className="mt-1.5 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]">
-                  {formatBytesPerSecond(overview.speedUp + overview.speedDown)}
+                  <AnimatedNumber
+                    value={overview.speedUp + overview.speedDown}
+                    format={formatBytesPerSecond}
+                  />
                 </div>
                 <div className="mt-1.5 flex items-center gap-3 text-[11.5px] tabular-nums">
                   <span className="inline-flex items-center gap-0.5 text-ok">
                     <ArrowUp className="size-3" />
-                    {formatBytesPerSecond(overview.speedUp)}
+                    <AnimatedNumber value={overview.speedUp} format={formatBytesPerSecond} />
                   </span>
                   <span className="inline-flex items-center gap-0.5 text-info">
                     <ArrowDown className="size-3" />
-                    {formatBytesPerSecond(overview.speedDown)}
+                    <AnimatedNumber value={overview.speedDown} format={formatBytesPerSecond} />
                   </span>
                 </div>
               </div>
@@ -1407,14 +1416,20 @@ export function OrbitGlobe() {
               <div>
                 <div className="text-xs text-fg-muted">累计流量</div>
                 <div className="mt-1.5 flex items-baseline gap-1">
-                  <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]">
-                    {traffic.value}
-                  </span>
+                  <AnimatedNumber
+                    value={overview.trafficTotal}
+                    format={(v) => formatBytesInUnit(Math.max(0, v), traffic.unit)}
+                    className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]"
+                  />
                   <span className="text-xs text-fg-subtle">{traffic.unit}</span>
                 </div>
                 <div className="mt-1.5 flex items-center gap-3 text-[11.5px] text-fg-muted tabular-nums">
-                  <span>↑ {formatBytes(overview.trafficUp)}</span>
-                  <span>↓ {formatBytes(overview.trafficDown)}</span>
+                  <span>
+                    ↑ <AnimatedNumber value={overview.trafficUp} format={formatBytes} />
+                  </span>
+                  <span>
+                    ↓ <AnimatedNumber value={overview.trafficDown} format={formatBytes} />
+                  </span>
                 </div>
               </div>
 
@@ -1422,11 +1437,22 @@ export function OrbitGlobe() {
                 <div>
                   <div className="text-xs text-fg-muted">节点资产</div>
                   <div className="mt-1.5 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[28px]">
-                    {formatMoney(overview.totalValue, overview.currency)}
+                    <AnimatedNumber
+                      value={overview.totalValue}
+                      format={(v) => formatMoney(v, overview.currency)}
+                    />
                   </div>
                   <div className="mt-1.5 truncate text-[11.5px] text-fg-muted tabular-nums">
-                    剩余 {formatMoney(overview.remainingValue, overview.currency)} · 月均{" "}
-                    {formatMoney(overview.monthlyEquivalent, overview.currency)}
+                    剩余{" "}
+                    <AnimatedNumber
+                      value={overview.remainingValue}
+                      format={(v) => formatMoney(v, overview.currency)}
+                    />{" "}
+                    · 月均{" "}
+                    <AnimatedNumber
+                      value={overview.monthlyEquivalent}
+                      format={(v) => formatMoney(v, overview.currency)}
+                    />
                   </div>
                 </div>
               ) : null}
