@@ -337,9 +337,61 @@ select option {
 
 /* GPU-composited liquid telemetry bar — zero layout reflow on live updates */
 .orbit-bar-fill {
-  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 450ms ease;
+  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 500ms ease;
   will-change: transform;
+}
+
+/* Pure-CSS GPU rolling digit odometer (overflow: clip preserves exact typographic baseline) */
+.orbit-digit {
+  position: relative;
+  display: inline-block;
+  overflow: clip;
+  line-height: 1.18;
+  vertical-align: baseline;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 7%,
+    #000 93%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 7%,
+    #000 93%,
+    transparent 100%
+  );
+}
+
+.orbit-digit-reel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  white-space: pre;
+  line-height: 1.18;
+  text-align: center;
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  user-select: none;
+  pointer-events: none;
+}
+
+@keyframes orbit-digit-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.25em, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.orbit-digit-in {
+  animation: orbit-digit-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Crisp, subtle view & layout entrance */

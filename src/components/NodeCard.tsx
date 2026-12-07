@@ -204,13 +204,13 @@ function CompactMetric({
           value={p}
           format={fmtPct1}
           className={cn(
-            "text-[11.5px] font-semibold tabular-nums transition-colors duration-400",
+            "text-[12px] font-semibold tabular-nums transition-colors duration-400",
             valueColor
           )}
         />
       </div>
-      <FluidBar percent={p} minVisible={3} heightClass="mt-1 h-[3.5px]" />
-      <div className="mt-0.5 truncate text-[10px] leading-tight text-fg-subtle tabular-nums">
+      <FluidBar percent={p} minVisible={3} heightClass="mt-1 h-[4px]" />
+      <div className="mt-1 truncate text-[10px] leading-tight text-fg-subtle tabular-nums">
         {sub}
       </div>
     </div>
@@ -647,7 +647,7 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl px-3 py-2",
+        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl px-3 py-2.5",
         isFocused && "orbit-glass-focused",
         m.isOffline && "opacity-75"
       )}
@@ -693,7 +693,7 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
         </div>
 
         {/* Row 3: Identical 2x2 Metrics Grid with concise secondary values */}
-        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
+        <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2">
           <CompactMetric
             label="CPU"
             percent={m.isOffline ? 0 : node.cpu}
@@ -757,7 +757,7 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
 
       <div>
         {/* Row 4: Identical 3 Recessed Wells (Speed | Total Traffic | Expiry & Value) with clean unit formatting */}
-        <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10px] leading-tight tabular-nums">
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-[10px] leading-snug tabular-nums">
           <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1">
             <AnimatedNumber
               value={m.isOffline ? 0 : node.net_out}
@@ -801,7 +801,7 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
         </div>
 
         {/* Row 5: Fixed-height Ping Well so neighboring cards stay 100% horizontally aligned */}
-        <div className="orbit-well mt-1.5 flex min-h-[48px] flex-col justify-center gap-0.5 rounded-lg px-2.5 py-1">
+        <div className="orbit-well mt-2 flex min-h-[54px] flex-col justify-center gap-0.5 rounded-lg px-2.5 py-1.5">
           {slots.length === 1 ? (
             (() => {
               const s = slots[0];
@@ -864,7 +864,7 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
                   value={s.latencyMs}
                   format={fmtMsTight}
                   className={cn(
-                    "w-8 text-right font-semibold transition-colors duration-400",
+                    "w-9 text-right font-semibold transition-colors duration-400",
                     `health-text-${s.healthLevel}`
                   )}
                 />
