@@ -1,124 +1,170 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { easeOutCubic, prefersReducedMotion, scheduleTween } from "@/lib/tween";
+import { useEffect, useRef } from "react";
+import { cn } from "@/lib/cn";
 
-const useIsomorphicLayoutEffect =
-  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+const DIGIT_REEL = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
 
 function isFiniteNum(v: number | null | undefined): v is number {
   return typeof v === "number" && Number.isFinite(v);
+}
+
+interface DigitToken {
+  key: string;
+  char: string;
+  digit: number | null;
+}
+
+function tokenizeNumberText(text: string): {
+  prefix: string;
+  tokens: DigitToken[];
+  suffix: string;
+} | null {
+  const match = text.match(/^([^0-9-]*)(-?[\d,]+(?:\.\d+)?)(.*)$/);
+  if (!match) return null;
+
+  const [, prefix, numericCore, suffix] = match;
+  const negative = numericCore.startsWith("-");
+  const unsigned = negative ? numericCore.slice(1) : numericCore;
+  const [intPart, fracPart] = unsigned.split(".");
+
+  const tokens: DigitToken[] = [];
+  if (negative) {
+    tokens.push({ key: "sign", char: "-", digit: null });
+  }
+
+  // Right-anchored keys for integer digits so 9 -> 10 rolls the ones digit instead of remounting
+  const intChars = [...intPart];
+  let digitIdxFromRight = 0;
+  let sepIdxFromRight = 0;
+  const intTokens: DigitToken[] = new Array(intChars.length);
+  for (let i = intChars.length - 1; i >= 0; i--) {
+    const ch = intChars[i];
+    if (ch >= "0" && ch <= "9") {
+      intTokens[i] = {
+        key: `i-${digitIdxFromRight++}`,
+        char: ch,
+        digit: Number(ch),
+      };
+    } else {
+      intTokens[i] = {
+        key: `s-${sepIdxFromRight++}`,
+        char: ch,
+        digit: null,
+      };
+    }
+  }
+  tokens.push(...intTokens);
+
+  if (fracPart !== undefined) {
+    tokens.push({ key: "dot", char: ".", digit: null });
+    for (let i = 0; i < fracPart.length; i++) {
+      const ch = fracPart[i];
+      tokens.push({
+        key: `f-${i}`,
+        char: ch,
+        digit: ch >= "0" && ch <= "9" ? Number(ch) : null,
+      });
+    }
+  }
+
+  return { prefix, tokens, suffix };
+}
+
+function DigitSlot({
+  char,
+  digit,
+  enterOnMount,
+  duration,
+}: {
+  char: string;
+  digit: number;
+  enterOnMount: boolean;
+  duration?: number;
+}) {
+  const shouldEnterRef = useRef(enterOnMount);
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("orbit-digit", shouldEnterRef.current && "orbit-digit-in")}
+    >
+      <span className="invisible">{char}</span>
+      <span
+        className="orbit-digit-reel"
+        style={{
+          transform: `translate3d(0, ${-digit * 10}%, 0)`,
+          ...(duration ? { transitionDuration: `${duration}ms` } : undefined),
+        }}
+      >
+        {DIGIT_REEL}
+      </span>
+    </span>
+  );
 }
 
 export interface AnimatedNumberProps {
   value: number | null | undefined;
   format: (value: number) => string;
   fallback?: string;
-  /** Tween duration in milliseconds (default 540ms — settles well within 2s WS cadence) */
+  /** Transition duration in milliseconds (default 680ms smooth mechanical glide) */
   duration?: number;
   className?: string;
   title?: string;
 }
 
 /**
- * Smoothly interpolates numeric telemetry updates directly on the DOM text node
- * via a single shared requestAnimationFrame loop:
- * - Zero React re-renders during animation
- * - Zero idle CPU once values settle
- * - Instant first paint (never counts up from 0 on initial load)
- * - Seamlessly retargets mid-flight when new WebSocket ticks arrive
+ * Pure-CSS GPU rolling-digit odometer ticker (NumberFlow / Apple Stocks style):
+ * - Every digit rolls smoothly on the compositor thread — even 0.1% or 1ms deltas glide
+ * - Zero requestAnimationFrame loops and 0% idle CPU
+ * - Uses `overflow: clip` + invisible baseline spacer for pixel-exact typographic alignment
  */
 export function AnimatedNumber({
   value,
   format,
   fallback = "-",
-  duration = 540,
+  duration,
   className,
   title,
 }: AnimatedNumberProps) {
-  const spanRef = useRef<HTMLSpanElement>(null);
-  const formatRef = useRef(format);
-  formatRef.current = format;
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+  }, []);
 
-  const initialValue = isFiniteNum(value) ? value : null;
-  const initialTextRef = useRef<string>(
-    initialValue !== null ? format(initialValue) : fallback
-  );
+  const text = isFiniteNum(value) ? format(value) : fallback;
+  const parsed = tokenizeNumberText(text);
 
-  const currentValRef = useRef<number | null>(initialValue);
-  const lastTextRef = useRef<string>(initialTextRef.current);
-  const cancelRef = useRef<(() => void) | null>(null);
+  if (!parsed) {
+    return (
+      <span className={cn("tabular-nums", className)} title={title}>
+        {text}
+      </span>
+    );
+  }
 
-  useIsomorphicLayoutEffect(() => {
-    const el = spanRef.current;
-    if (!el) return;
-
-    const writeText = (text: string) => {
-      if (lastTextRef.current !== text) {
-        lastTextRef.current = text;
-        el.textContent = text;
-      }
-    };
-
-    if (cancelRef.current) {
-      cancelRef.current();
-      cancelRef.current = null;
-    }
-
-    if (!isFiniteNum(value)) {
-      currentValRef.current = null;
-      writeText(fallback);
-      return;
-    }
-
-    const from = currentValRef.current;
-    const to = value;
-
-    // Snap directly on null->number, reduced motion, background tab, or negligible delta
-    if (
-      from === null ||
-      prefersReducedMotion() ||
-      (typeof document !== "undefined" && document.hidden) ||
-      Math.abs(to - from) < 1e-6
-    ) {
-      currentValRef.current = to;
-      writeText(formatRef.current(to));
-      return;
-    }
-
-    const startTime = performance.now();
-    const safeDuration = Math.max(120, duration);
-
-    cancelRef.current = scheduleTween((now) => {
-      if (typeof document !== "undefined" && document.hidden) {
-        currentValRef.current = to;
-        writeText(formatRef.current(to));
-        cancelRef.current = null;
-        return false;
-      }
-
-      const progress = Math.min(1, (now - startTime) / safeDuration);
-      const eased = easeOutCubic(progress);
-      const next = progress >= 1 ? to : from + (to - from) * eased;
-      currentValRef.current = next;
-      writeText(formatRef.current(next));
-
-      if (progress >= 1) {
-        cancelRef.current = null;
-        return false;
-      }
-      return true;
-    });
-
-    return () => {
-      if (cancelRef.current) {
-        cancelRef.current();
-        cancelRef.current = null;
-      }
-    };
-  }, [value, fallback, duration]);
+  const animateEnter = mountedRef.current;
 
   return (
-    <span ref={spanRef} className={className} title={title}>
-      {initialTextRef.current}
+    <span
+      className={cn("whitespace-nowrap tabular-nums", className)}
+      title={title}
+      aria-label={text}
+    >
+      {parsed.prefix ? <span aria-hidden="true">{parsed.prefix}</span> : null}
+      {parsed.tokens.map((tok) =>
+        tok.digit !== null ? (
+          <DigitSlot
+            key={tok.key}
+            char={tok.char}
+            digit={tok.digit}
+            enterOnMount={animateEnter}
+            duration={duration}
+          />
+        ) : (
+          <span key={tok.key} aria-hidden="true">
+            {tok.char}
+          </span>
+        )
+      )}
+      {parsed.suffix ? <span aria-hidden="true">{parsed.suffix}</span> : null}
     </span>
   );
 }

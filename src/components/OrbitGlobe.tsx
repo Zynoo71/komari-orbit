@@ -1266,7 +1266,7 @@ export function OrbitGlobe() {
         {/* Left: Seamless Floating Luminous Vector Globe */}
         <div
           ref={containerRef}
-          className="relative h-[200px] w-full select-none sm:h-[208px]"
+          className="relative h-[228px] w-full select-none sm:h-[246px]"
         >
           <div className="pointer-events-none absolute left-5 top-4 z-10 flex max-w-[75%] items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle">
             <span className="size-1.5 shrink-0 rounded-full bg-ok" />
@@ -1361,14 +1361,14 @@ export function OrbitGlobe() {
 
         {/* Right: Pure Global Cluster Overview (no duplicate single-node block) */}
         {settings.showStatsBar ? (
-          <div className="flex flex-col justify-center border-t border-[var(--border)] px-6 py-3.5 sm:px-8 lg:border-l lg:border-t-0">
-            <div className="grid grid-cols-2 gap-x-8 gap-y-3.5">
+          <div className="flex flex-col justify-center border-t border-[var(--border)] px-6 py-4 sm:px-8 lg:border-l lg:border-t-0">
+            <div className="grid grid-cols-2 gap-x-8 gap-y-5">
               <div>
                 <div className="text-xs text-fg-muted">在线节点</div>
                 <div className="mt-1 flex items-baseline gap-1.5">
                   <span
                     className={cn(
-                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums transition-colors duration-400 sm:text-[26px]",
+                      "text-2xl font-semibold tracking-[-0.02em] tabular-nums transition-colors duration-400 sm:text-[28px]",
                       !overview.liveReady && overview.online === 0
                         ? "text-info text-lg sm:text-xl"
                         : "text-ok"
@@ -1395,7 +1395,7 @@ export function OrbitGlobe() {
 
               <div>
                 <div className="text-xs text-fg-muted">实时带宽</div>
-                <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[25px]">
+                <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[27px]">
                   <AnimatedNumber
                     value={overview.speedUp + overview.speedDown}
                     format={formatBytesPerSecond}
@@ -1419,7 +1419,7 @@ export function OrbitGlobe() {
                   <AnimatedNumber
                     value={overview.trafficTotal}
                     format={(v) => formatBytesInUnit(Math.max(0, v), traffic.unit)}
-                    className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[25px]"
+                    className="text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[27px]"
                   />
                   <span className="text-xs text-fg-subtle">{traffic.unit}</span>
                 </div>
@@ -1436,7 +1436,7 @@ export function OrbitGlobe() {
               {settings.showAssets ? (
                 <div>
                   <div className="text-xs text-fg-muted">节点资产</div>
-                  <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[25px]">
+                  <div className="mt-1 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums sm:text-[27px]">
                     <AnimatedNumber
                       value={overview.totalValue}
                       format={(v) => formatMoney(v, overview.currency)}
