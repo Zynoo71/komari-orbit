@@ -138,12 +138,15 @@ function pickPrimaryLatency(
   return latest;
 }
 
-function findMatchedPeerNode(
+export function findMatchedPeerNode<
+  T extends Pick<NodeData, "uuid" | "name" | "region" | "group" | "tags">,
+>(
   selfUuid: string,
   taskName: string,
   explicitNodeUuid: string | undefined,
-  allNodes: Pick<NodeData, "uuid" | "name" | "region" | "group" | "tags">[]
-) {
+  explicitGeo: string | undefined,
+  allNodes: T[]
+): T | null {
   if (explicitNodeUuid) {
     const exact = allNodes.find(
       (n) => n.uuid === explicitNodeUuid || n.name === explicitNodeUuid
@@ -151,20 +154,50 @@ function findMatchedPeerNode(
     if (exact && exact.uuid !== selfUuid) return exact;
   }
 
-  // Auto-detect when a Komari ping task name contains another monitored node's name
-  const lowerTask = taskName.toLowerCase();
-  let best: (typeof allNodes)[number] | null = null;
+  // Respect explicit external city target chosen by admin
+  if (explicitGeo?.trim()) return null;
+
+  const lowerTask = taskName.trim().toLowerCase();
+  if (!lowerTask) return null;
+
+  // 1. Direct substring match (case-insensitive)
+  let bestExact: T | null = null;
   for (const candidate of allNodes) {
     if (candidate.uuid === selfUuid) continue;
     const cname = candidate.name.trim().toLowerCase();
     if (cname.length < 3) continue;
-    if (lowerTask.includes(cname)) {
-      if (!best || cname.length > best.name.length) {
-        best = candidate;
+    if (lowerTask.includes(cname) || cname.includes(lowerTask)) {
+      if (!bestExact || cname.length > bestExact.name.length) {
+        bestExact = candidate;
       }
     }
   }
-  return best;
+  if (bestExact) return bestExact;
+
+  // 2. Fuzzy token match (e.g. "YunYoo Fra 9929" matches "YunYoo FRA 9929")
+  const taskTokens = lowerTask.split(/[\s\-_→↗]+/).filter((t) => t.length >= 2);
+  if (taskTokens.length < 2) return null;
+
+  let bestFuzzy: T | null = null;
+  let bestScore = 0;
+  for (const candidate of allNodes) {
+    if (candidate.uuid === selfUuid) continue;
+    const cTokens = candidate.name
+      .toLowerCase()
+      .split(/[\s\-_]+/)
+      .filter((t) => t.length >= 2);
+    if (!cTokens.length) continue;
+    const hits = taskTokens.filter((t) =>
+      cTokens.some((ct) => ct === t || ct.includes(t) || t.includes(ct))
+    ).length;
+    if (hits >= 2 && hits / Math.max(taskTokens.length, cTokens.length) >= 0.5) {
+      if (hits > bestScore) {
+        bestScore = hits;
+        bestFuzzy = candidate;
+      }
+    }
+  }
+  return bestFuzzy;
 }
 
 export function computeNodePingBundle(
@@ -240,6 +273,7 @@ export function computeNodePingBundle(
       uuid,
       plan.task.name,
       plan.targetNodeUuid,
+      plan.targetGeo,
       allNodes
     );
 

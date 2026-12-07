@@ -158,3 +158,60 @@ export async function fetchPingMetricStats(
     stats: Array.isArray(data?.stats) ? data.stats : [],
   };
 }
+
+export interface MeInfo {
+  logged_in: boolean;
+  username?: string;
+}
+
+/** Checks whether the current browser session is logged into Komari admin. */
+export async function fetchMe(): Promise<MeInfo> {
+  if (isMockMode()) {
+    return { logged_in: true, username: "demo" };
+  }
+  try {
+    const res = await fetch("/api/me", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!res.ok) return { logged_in: false };
+    const data = (await res.json()) as Partial<MeInfo>;
+    return {
+      logged_in: Boolean(data?.logged_in),
+      username: typeof data?.username === "string" ? data.username : undefined,
+    };
+  } catch {
+    return { logged_in: false };
+  }
+}
+
+/**
+ * Persists merged theme_settings directly to Komari backend for all visitors.
+ * Requires an authenticated Komari admin session cookie.
+ */
+export async function saveThemeSettingsToServer(
+  themeShort: string,
+  settingsPayload: Record<string, unknown>
+): Promise<void> {
+  if (isMockMode()) return;
+
+  const res = await fetch(
+    `/api/admin/theme/settings?theme=${encodeURIComponent(themeShort)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(settingsPayload),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`保存失败 (HTTP ${res.status})`);
+  }
+  const ct = res.headers.get("content-type") || "";
+  if (ct.includes("application/json")) {
+    const body = (await res.json()) as { status?: string; message?: string };
+    if (body?.status === "error") {
+      throw new Error(body.message || "保存主题设置失败");
+    }
+  }
+}

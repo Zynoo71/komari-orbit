@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Plus,
+  Check,
+  ExternalLink,
   RotateCcw,
+  Save,
   Trash2,
   X,
 } from "lucide-react";
@@ -13,43 +15,23 @@ import { PRESET_GEO_OPTIONS } from "@/lib/geo";
 import {
   MAX_NODE_PING_SLOTS,
   SLOT_PALETTE,
+  inferDefaultLabel,
   selectPingTasksForNode,
-  shortenTaskName,
 } from "@/lib/ping-config";
+import { findMatchedPeerNode } from "@/lib/ping-stats";
 import { getRegionEmoji } from "@/lib/region";
 import type {
-  DisplayNode,
   NodePingSlotOverride,
   OrbitPingConfig,
   PingMetricMode,
-  PingRule,
 } from "@/types/komari";
 
-function guessPeerNode(
-  taskName: string | undefined,
-  candidates: DisplayNode[]
-): DisplayNode | undefined {
-  if (!taskName?.trim() || !candidates.length) return undefined;
-  const lower = taskName.trim().toLowerCase();
-  // 1. Direct substring containment (case-insensitive)
-  const exact = candidates.find(
-    (n) => lower.includes(n.name.trim().toLowerCase()) || n.name.trim().toLowerCase().includes(lower)
-  );
-  if (exact) return exact;
+type TargetMode = "auto" | "city" | "node";
 
-  // 2. Token overlap score (e.g. "YunYoo Fra 9929" vs "YunYoo FRA 9929")
-  const tokens = lower.split(/[\s\-_→↗]+/).filter((t) => t.length >= 2);
-  let best: DisplayNode | undefined;
-  let bestScore = 0;
-  for (const c of candidates) {
-    const cTokens = c.name.toLowerCase().split(/[\s\-_]+/).filter((t) => t.length >= 2);
-    const hits = tokens.filter((t) => cTokens.some((ct) => ct.includes(t) || t.includes(ct))).length;
-    if (hits > bestScore) {
-      bestScore = hits;
-      best = c;
-    }
-  }
-  return bestScore > 0 ? best : undefined;
+function getSlotTargetMode(slot: NodePingSlotOverride): TargetMode {
+  if (slot.targetNodeUuid) return "node";
+  if (slot.targetGeo) return "city";
+  return "auto";
 }
 
 export function PingConfigDrawer({
@@ -66,8 +48,11 @@ export function PingConfigDrawer({
     pingBundles,
     pingConfig,
     hasLocalPingOverride,
+    savingPingConfig,
+    mockActive,
     updatePingConfig,
     resetLocalPingConfig,
+    savePingConfigToServer,
   } = useApp();
 
   const [tab, setTab] = useState<"node" | "global">(
@@ -76,9 +61,14 @@ export function PingConfigDrawer({
   const [selectedUuid, setSelectedUuid] = useState<string>(
     initialNodeUuid || nodes[0]?.uuid || ""
   );
+  const [saveNotice, setSaveNotice] = useState<{
+    kind: "ok" | "err";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setSaveNotice(null);
     if (initialNodeUuid) {
       setSelectedUuid(initialNodeUuid);
       setTab("node");
@@ -105,7 +95,6 @@ export function PingConfigDrawer({
     ? pingConfig.nodes[selectedNode.uuid] ?? pingConfig.nodes[selectedNode.name]
     : undefined;
 
-  // Materialize current effective slots (either explicit override or auto-resolved preview)
   const effectiveSlots: NodePingSlotOverride[] = selectedNode
     ? currentOverride?.slots ??
       selectPingTasksForNode(
@@ -113,17 +102,14 @@ export function PingConfigDrawer({
         pingConfig,
         selectedNode.uuid,
         selectedNode.name
-      ).map((p) => {
-        const resolved = selectedBundle?.slots.find((s) => s.taskId === p.task.id);
-        return {
-          taskId: p.task.id,
-          taskName: p.task.name,
-          label: p.label,
-          color: p.color,
-          targetGeo: resolved?.targetKind === "node" ? undefined : p.targetGeo,
-          targetNodeUuid: p.targetNodeUuid ?? resolved?.targetNodeUuid,
-        };
-      })
+      ).map((p) => ({
+        taskId: p.task.id,
+        taskName: p.task.name,
+        label: p.label,
+        color: p.color,
+        targetGeo: p.targetGeo,
+        targetNodeUuid: p.targetNodeUuid,
+      }))
     : [];
 
   const peerNodes = selectedNode
@@ -131,6 +117,7 @@ export function PingConfigDrawer({
     : [];
 
   const patchConfig = (mutator: (draft: OrbitPingConfig) => OrbitPingConfig) => {
+    setSaveNotice(null);
     const cloned = structuredClone(pingConfig);
     updatePingConfig(mutator(cloned));
   };
@@ -152,21 +139,18 @@ export function PingConfigDrawer({
       (s) => s.taskId === taskId || s.taskName === taskName
     );
     if (existsIdx >= 0) {
-      const next = effectiveSlots.filter((_, i) => i !== existsIdx);
-      setNodeSlots(next);
+      setNodeSlots(effectiveSlots.filter((_, i) => i !== existsIdx));
       return;
     }
     if (effectiveSlots.length >= MAX_NODE_PING_SLOTS) return;
     const color = SLOT_PALETTE[effectiveSlots.length % SLOT_PALETTE.length];
-    const guessedPeer = guessPeerNode(taskName, peerNodes);
     setNodeSlots([
       ...effectiveSlots,
       {
         taskId,
         taskName,
-        label: shortenTaskName(taskName),
+        label: inferDefaultLabel(taskName),
         color,
-        ...(guessedPeer ? { targetNodeUuid: guessedPeer.uuid } : {}),
       },
     ]);
   };
@@ -175,10 +159,9 @@ export function PingConfigDrawer({
     idx: number,
     patch: Partial<NodePingSlotOverride>
   ) => {
-    const next = effectiveSlots.map((slot, i) =>
-      i === idx ? { ...slot, ...patch } : slot
+    setNodeSlots(
+      effectiveSlots.map((slot, i) => (i === idx ? { ...slot, ...patch } : slot))
     );
-    setNodeSlots(next);
   };
 
   const moveSlot = (idx: number, delta: -1 | 1) => {
@@ -223,46 +206,22 @@ export function PingConfigDrawer({
     });
   };
 
-  const updateRule = (idx: number, patch: Partial<PingRule>) => {
-    patchConfig((draft) => {
-      draft.rules[idx] = { ...draft.rules[idx], ...patch };
-      return draft;
-    });
-  };
-
-  const addManualNodeSlot = () => {
-    if (effectiveSlots.length >= MAX_NODE_PING_SLOTS) return;
-    const color = SLOT_PALETTE[effectiveSlots.length % SLOT_PALETTE.length];
-    const firstPeer = peerNodes[0];
-    setNodeSlots([
-      ...effectiveSlots,
-      {
-        taskName: firstPeer ? firstPeer.name : "",
-        label: firstPeer ? shortenTaskName(firstPeer.name) : "自定义",
-        color,
-        ...(firstPeer ? { targetNodeUuid: firstPeer.uuid } : {}),
-      },
-    ]);
-  };
-
-  const addRule = () => {
-    patchConfig((draft) => {
-      draft.rules.push({
-        id: `rule-${Date.now()}`,
-        label: "新线路",
-        match: "关键词1|关键词2",
-        color: SLOT_PALETTE[draft.rules.length % SLOT_PALETTE.length],
-        targetGeo: "上海",
+  const handleSave = async () => {
+    setSaveNotice(null);
+    try {
+      await savePingConfigToServer();
+      setSaveNotice({
+        kind: "ok",
+        text: mockActive
+          ? "预览模式已保存"
+          : "已保存到 Komari 服务端，全站生效",
       });
-      return draft;
-    });
-  };
-
-  const removeRule = (idx: number) => {
-    patchConfig((draft) => {
-      draft.rules.splice(idx, 1);
-      return draft;
-    });
+    } catch (err) {
+      setSaveNotice({
+        kind: "err",
+        text: err instanceof Error ? err.message : "保存失败，请确认管理员登录状态",
+      });
+    }
   };
 
   return (
@@ -276,16 +235,16 @@ export function PingConfigDrawer({
         {/* Drawer Header */}
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
-            <h2 className="text-base font-semibold">Ping 检测与飞线配置</h2>
+            <h2 className="text-base font-semibold">Ping 检测与飞线设置</h2>
             <p className="text-xs text-fg-muted">
-              单机最多 3 条检测项 · 修改自动保存并实时生效
+              单机最多展示 3 条 Komari 后台 Ping 任务 · 保存后对所有访客生效
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="orbit-icon-btn"
-            aria-label="关闭配置抽屉"
+            aria-label="关闭设置抽屉"
           >
             <X className="size-4" />
           </button>
@@ -293,11 +252,11 @@ export function PingConfigDrawer({
 
         {/* Tabs */}
         <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 py-2.5">
-          <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-xs">
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--well)] p-0.5 text-xs">
             {(
               [
                 ["node", "单机定制 (≤3条)"],
-                ["global", "全局策略与规则"],
+                ["global", "全局默认"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -316,17 +275,16 @@ export function PingConfigDrawer({
             ))}
           </div>
 
-          {hasLocalPingOverride ? (
-            <button
-              type="button"
-              onClick={resetLocalPingConfig}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-fg-muted hover:text-bad"
-              title="清除本地调试配置，恢复后台默认值"
-            >
-              <RotateCcw className="size-3.5" />
-              还原默认
-            </button>
-          ) : null}
+          <a
+            href="/admin"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-1 text-xs text-fg-muted transition-colors hover:text-fg"
+            title="去 Komari 后台添加或管理 Ping 监控任务"
+          >
+            <span>管理 Ping 任务</span>
+            <ExternalLink className="size-3" />
+          </a>
         </div>
 
         {/* Drawer Body */}
@@ -347,7 +305,7 @@ export function PingConfigDrawer({
                     {nodes.map((n) => (
                       <option key={n.uuid} value={n.uuid}>
                         {getRegionEmoji(n.region)} {n.name}
-                        {pingConfig.nodes[n.uuid] ? " ★已自定义" : ""}
+                        {pingConfig.nodes[n.uuid] ? " ★已定制" : ""}
                       </option>
                     ))}
                   </select>
@@ -363,13 +321,13 @@ export function PingConfigDrawer({
                 </div>
               </div>
 
-              {/* Available Tasks Checklist */}
+              {/* Real Bound Komari Tasks Checklist */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-fg-muted">
-                    该节点已绑定的 Komari Ping 任务
+                    该节点在 Komari 后台绑定的 Ping 任务
                   </span>
-                  <span className="tabular-nums text-[var(--accent)]">
+                  <span className="shrink-0 tabular-nums text-[var(--accent)]">
                     已选 {effectiveSlots.length} / {MAX_NODE_PING_SLOTS}
                   </span>
                 </div>
@@ -404,56 +362,59 @@ export function PingConfigDrawer({
                     })}
                   </div>
                 ) : (
-                  <div className="orbit-subpanel rounded-xl p-3 text-xs text-fg-muted">
-                    未检测到该节点的 Ping 任务（请先在 Komari 后台为该机绑定 Ping 监控）。
+                  <div className="orbit-well rounded-xl p-3 text-xs text-fg-muted">
+                    该节点暂未检测到 Ping 采样数据。如需监控新线路，请先在{" "}
+                    <a
+                      href="/admin"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[var(--accent)] underline"
+                    >
+                      Komari 后台
+                    </a>{" "}
+                    为其添加 Ping 监控任务。
                   </div>
                 )}
               </div>
 
               {/* Selected Slots Fine-tuning */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-fg-muted">
-                    已选检测槽位（排序 / 简称 / 飞线目标：外部城市或其他机器）
-                  </span>
-                  <button
-                    type="button"
-                    onClick={addManualNodeSlot}
-                    disabled={effectiveSlots.length >= MAX_NODE_PING_SLOTS}
-                    className="orbit-btn shrink-0 px-2 py-1 text-[11px] disabled:opacity-40"
-                    title="手动按任务名绑定一条检测槽位（最多 3 条）"
-                  >
-                    <Plus className="size-3" />
-                    手动添加
-                  </button>
-                </div>
+                <span className="text-xs font-medium text-fg-muted">
+                  已选展示槽位（排序 / 显示简称 / 飞线终点）
+                </span>
 
                 {effectiveSlots.length > 0 ? (
                   effectiveSlots.map((slot, idx) => {
-                    const isPeerMode = Boolean(slot.targetNodeUuid);
-                    const isManual = slot.taskId === undefined;
+                    const mode = getSlotTargetMode(slot);
+                    const resolvedSlot = selectedBundle?.slots.find(
+                      (s) =>
+                        (slot.taskId !== undefined && s.taskId === slot.taskId) ||
+                        (slot.taskName && s.taskName === slot.taskName)
+                    );
+                    const unmatched = !availableTasks.some(
+                      (t) =>
+                        (slot.taskId !== undefined && t.id === slot.taskId) ||
+                        (slot.taskName && t.name === slot.taskName)
+                    );
+
                     return (
                       <div
                         key={`${slot.taskId ?? slot.taskName}-${idx}`}
                         className="orbit-subpanel space-y-2.5 rounded-xl p-3"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          {isManual ? (
-                            <input
-                              type="text"
-                              value={slot.taskName ?? ""}
-                              onChange={(e) =>
-                                updateSlotField(idx, { taskName: e.target.value })
-                              }
-                              placeholder="输入 Komari Ping 任务名或关键词"
-                              className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                            />
-                          ) : (
+                          <div className="flex min-w-0 items-center gap-2">
                             <span className="truncate text-xs font-medium">
                               #{idx + 1} · {slot.taskName || `任务 ${slot.taskId}`}
                             </span>
-                          )}
-                          <div className="flex items-center gap-1">
+                            {unmatched ? (
+                              <span className="shrink-0 rounded bg-bad/15 px-1.5 py-0.5 text-[10px] text-bad">
+                                后台无此任务
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
                             <button
                               type="button"
                               onClick={() => moveSlot(idx, -1)}
@@ -485,7 +446,7 @@ export function PingConfigDrawer({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[0.9fr_0.9fr_1.2fr]">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[0.85fr_1.15fr]">
                           <label className="space-y-1 text-[11px] text-fg-muted">
                             <span>显示简称</span>
                             <input
@@ -494,106 +455,123 @@ export function PingConfigDrawer({
                               onChange={(e) =>
                                 updateSlotField(idx, { label: e.target.value })
                               }
-                              placeholder="如 电信 / 东京落地"
-                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                              placeholder="如 电信 / DE 9929"
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
                             />
                           </label>
 
                           <div className="space-y-1 text-[11px] text-fg-muted">
-                            <span>目标类型</span>
-                            <div className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-[11px]">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateSlotField(idx, {
-                                    targetNodeUuid: undefined,
-                                  })
-                                }
-                                className={cn(
-                                  "rounded-md py-0.5 transition-colors",
-                                  !isPeerMode
-                                    ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
-                                    : "text-fg-muted hover:text-fg"
-                                )}
-                              >
-                                外部城市
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const matched =
-                                    guessPeerNode(slot.taskName, peerNodes) ??
-                                    peerNodes[0];
-                                  if (!matched) return;
-                                  updateSlotField(idx, {
-                                    targetNodeUuid: matched.uuid,
-                                    targetGeo: undefined,
-                                  });
-                                }}
-                                disabled={peerNodes.length === 0}
-                                className={cn(
-                                  "rounded-md py-0.5 transition-colors disabled:opacity-40",
-                                  isPeerMode
-                                    ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
-                                    : "text-fg-muted hover:text-fg"
-                                )}
-                              >
-                                其他机器
-                              </button>
+                            <span>飞线终点模式</span>
+                            <div className="grid grid-cols-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-[11px]">
+                              {(
+                                [
+                                  ["auto", "自动识别"],
+                                  ["city", "外部城市"],
+                                  ["node", "其他机器"],
+                                ] as const
+                              ).map(([mKey, mLabel]) => (
+                                <button
+                                  key={mKey}
+                                  type="button"
+                                  disabled={mKey === "node" && peerNodes.length === 0}
+                                  onClick={() => {
+                                    if (mKey === "auto") {
+                                      updateSlotField(idx, {
+                                        targetGeo: undefined,
+                                        targetNodeUuid: undefined,
+                                      });
+                                    } else if (mKey === "city") {
+                                      updateSlotField(idx, {
+                                        targetNodeUuid: undefined,
+                                        targetGeo:
+                                          slot.targetGeo ||
+                                          (resolvedSlot?.targetKind === "external"
+                                            ? resolvedSlot.targetLabel
+                                            : "上海"),
+                                      });
+                                    } else {
+                                      const matched =
+                                        findMatchedPeerNode(
+                                          selectedNode.uuid,
+                                          slot.taskName ?? "",
+                                          undefined,
+                                          undefined,
+                                          nodes
+                                        ) ?? peerNodes[0];
+                                      if (!matched) return;
+                                      updateSlotField(idx, {
+                                        targetNodeUuid: matched.uuid,
+                                        targetGeo: undefined,
+                                      });
+                                    }
+                                  }}
+                                  className={cn(
+                                    "rounded-md py-1 transition-colors disabled:opacity-40",
+                                    mode === mKey
+                                      ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
+                                      : "text-fg-muted hover:text-fg"
+                                  )}
+                                >
+                                  {mLabel}
+                                </button>
+                              ))}
                             </div>
                           </div>
-
-                          {isPeerMode ? (
-                            <label className="space-y-1 text-[11px] text-fg-muted">
-                              <span>目标机器（飞线互联）</span>
-                              <select
-                                value={slot.targetNodeUuid ?? ""}
-                                onChange={(e) => {
-                                  const peer = peerNodes.find(
-                                    (n) => n.uuid === e.target.value
-                                  );
-                                  updateSlotField(idx, {
-                                    targetNodeUuid: e.target.value || undefined,
-                                    targetGeo: undefined,
-                                    ...(peer && !slot.label?.trim()
-                                      ? { label: peer.name }
-                                      : {}),
-                                  });
-                                }}
-                                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                              >
-                                {peerNodes.map((peer) => (
-                                  <option key={peer.uuid} value={peer.uuid}>
-                                    {getRegionEmoji(peer.region)} {peer.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          ) : (
-                            <label className="space-y-1 text-[11px] text-fg-muted">
-                              <span>飞线城市 / 经纬度</span>
-                              <input
-                                type="text"
-                                list="orbit-geo-presets"
-                                value={slot.targetGeo ?? ""}
-                                onChange={(e) =>
-                                  updateSlotField(idx, {
-                                    targetGeo: e.target.value,
-                                    targetNodeUuid: undefined,
-                                  })
-                                }
-                                placeholder="自动识别或填城市"
-                                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                              />
-                            </label>
-                          )}
                         </div>
+
+                        {mode === "auto" ? (
+                          <div className="text-[11px] text-fg-subtle">
+                            当前自动识别终点：
+                            <span className="ml-1 text-fg-muted">
+                              {resolvedSlot
+                                ? `${resolvedSlot.targetKind === "node" ? "↗ 主机 " : "城市 "}${resolvedSlot.targetLabel}`
+                                : "根据任务名自动解析城市或探针内主机"}
+                            </span>
+                          </div>
+                        ) : mode === "city" ? (
+                          <label className="block space-y-1 text-[11px] text-fg-muted">
+                            <span>指定城市名或经纬度（lat,lon）</span>
+                            <input
+                              type="text"
+                              list="orbit-geo-presets"
+                              value={slot.targetGeo ?? ""}
+                              onChange={(e) =>
+                                updateSlotField(idx, {
+                                  targetGeo: e.target.value,
+                                  targetNodeUuid: undefined,
+                                })
+                              }
+                              placeholder="如 上海、法兰克福、35.69,139.69"
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                            />
+                          </label>
+                        ) : (
+                          <label className="block space-y-1 text-[11px] text-fg-muted">
+                            <span>指定目标机器（地球飞线直连该机）</span>
+                            <select
+                              value={slot.targetNodeUuid ?? ""}
+                              onChange={(e) =>
+                                updateSlotField(idx, {
+                                  targetNodeUuid: e.target.value || undefined,
+                                  targetGeo: undefined,
+                                })
+                              }
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                            >
+                              {peerNodes.map((peer) => (
+                                <option key={peer.uuid} value={peer.uuid}>
+                                  {getRegionEmoji(peer.region)} {peer.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                       </div>
                     );
                   })
                 ) : (
                   <p className="text-xs text-fg-subtle">
-                    当前未选择任何检测槽位，请从上方任务列表中点击添加。
+                    当前未选择任何检测槽位，请点击上方已绑定的任务进行添加。
                   </p>
                 )}
               </div>
@@ -601,13 +579,13 @@ export function PingConfigDrawer({
               {/* Per-node custom latency/loss thresholds */}
               <div className="space-y-2 border-t border-[var(--border)] pt-4">
                 <div className="text-xs font-medium text-fg-muted">
-                  该节点专属告警阈值（留空则继承全局阈值）
+                  该节点专属延迟/丢包阈值（留空继承全局默认）
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      ["latencyGood", "极佳延迟 ≤ (ms)", pingConfig.thresholds.latencyGood],
-                      ["latencyWarn", "偏高延迟 ≤ (ms)", pingConfig.thresholds.latencyWarn],
+                      ["latencyGood", "绿色 ≤ (ms)", pingConfig.thresholds.latencyGood],
+                      ["latencyWarn", "黄色 ≤ (ms)", pingConfig.thresholds.latencyWarn],
                       ["lossWarn", "丢包告警 ≥ (%)", pingConfig.thresholds.lossWarn],
                     ] as const
                   ).map(([field, label, fallback]) => (
@@ -619,7 +597,7 @@ export function PingConfigDrawer({
                         value={currentOverride?.thresholds?.[field] ?? ""}
                         onChange={(e) => updateNodeThreshold(field, e.target.value)}
                         placeholder={`全局 ${fallback}`}
-                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-fg tabular-nums focus:border-[var(--accent)] focus:outline-none"
                       />
                     </label>
                   ))}
@@ -629,11 +607,10 @@ export function PingConfigDrawer({
           ) : null}
 
           {tab === "global" ? (
-            <>
-              {/* Window + Metric Mode */}
+            <div className="space-y-5">
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-1.5 text-xs text-fg-muted">
-                  <span>统计时间窗口</span>
+                  <span>卡片统计时间窗口</span>
                   <select
                     value={pingConfig.windowHours}
                     onChange={(e) =>
@@ -653,7 +630,7 @@ export function PingConfigDrawer({
                 </label>
 
                 <label className="space-y-1.5 text-xs text-fg-muted">
-                  <span>延迟显示口径</span>
+                  <span>卡片延迟数值口径</span>
                   <select
                     value={pingConfig.metricMode}
                     onChange={(e) =>
@@ -671,19 +648,23 @@ export function PingConfigDrawer({
                 </label>
               </div>
 
-              {/* Global Thresholds */}
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-fg-muted">
-                  全局颜色健康阈值（卡片色条与地球飞线共用）
+              <div className="space-y-2.5 border-t border-[var(--border)] pt-4">
+                <div>
+                  <div className="text-xs font-medium text-fg-muted">
+                    全局延迟与丢包健康阈值
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-fg-subtle">
+                    卡片曲线、数字与地球飞线共用同一套颜色阈值
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {(
                     [
-                      ["latencyGood", "绿色延迟 ≤ (ms)"],
-                      ["latencyWarn", "黄色延迟 ≤ (ms)"],
-                      ["latencyHigh", "橙色延迟 ≤ (ms)"],
+                      ["latencyGood", "绿色正常 ≤ (ms)"],
+                      ["latencyWarn", "黄色偏高 ≤ (ms)"],
+                      ["latencyHigh", "橙色较高 ≤ (ms)"],
                       ["lossGood", "绿色丢包 ≤ (%)"],
-                      ["lossWarn", "橙/红丢包 ≥ (%)"],
+                      ["lossWarn", "红色丢包 ≥ (%)"],
                     ] as const
                   ).map(([field, label]) => (
                     <label key={field} className="space-y-1 text-[11px] text-fg-muted">
@@ -708,71 +689,7 @@ export function PingConfigDrawer({
                   ))}
                 </div>
               </div>
-
-              {/* Global Matching Rules */}
-              <div className="space-y-2.5 border-t border-[var(--border)] pt-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-medium text-fg-muted">
-                      全局自动匹配规则（支持 `|` 关键词或 `/正则/`）
-                    </div>
-                    <div className="text-[11px] text-fg-subtle">
-                      未单独配置的机器会按以下优先级自动挑出最多 3 条任务
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={addRule}
-                    className="orbit-btn shrink-0 px-2.5 py-1 text-xs"
-                  >
-                    <Plus className="size-3.5" />
-                    添加规则
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {pingConfig.rules.map((rule, idx) => (
-                    <div
-                      key={rule.id}
-                      className="orbit-subpanel grid grid-cols-[1fr_1.4fr_1fr_auto] items-center gap-2 rounded-xl p-2.5"
-                    >
-                      <input
-                        type="text"
-                        value={rule.label}
-                        onChange={(e) => updateRule(idx, { label: e.target.value })}
-                        placeholder="简称"
-                        className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        value={rule.match}
-                        onChange={(e) => updateRule(idx, { match: e.target.value })}
-                        placeholder="关键词|正则"
-                        className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        list="orbit-geo-presets"
-                        value={rule.targetGeo ?? ""}
-                        onChange={(e) =>
-                          updateRule(idx, { targetGeo: e.target.value })
-                        }
-                        placeholder="飞线城市"
-                        className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeRule(idx)}
-                        className="rounded-md p-1 text-fg-subtle hover:text-bad"
-                        title="删除规则"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
+            </div>
           ) : null}
 
           <datalist id="orbit-geo-presets">
@@ -780,6 +697,50 @@ export function PingConfigDrawer({
               <option key={city} value={city} />
             ))}
           </datalist>
+        </div>
+
+        {/* Sticky Footer Action Bar — Direct Save to Komari Server */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-5 py-3.5">
+          <div className="min-w-0 flex-1 text-xs">
+            {saveNotice ? (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1",
+                  saveNotice.kind === "ok" ? "text-ok" : "text-bad"
+                )}
+              >
+                {saveNotice.kind === "ok" ? <Check className="size-3.5" /> : null}
+                {saveNotice.text}
+              </span>
+            ) : hasLocalPingOverride ? (
+              <span className="text-warn">有未保存的预览改动</span>
+            ) : (
+              <span className="text-fg-subtle">已与服务端配置同步</span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {hasLocalPingOverride ? (
+              <button
+                type="button"
+                onClick={resetLocalPingConfig}
+                className="orbit-btn px-2.5 py-1.5 text-xs text-fg-muted"
+              >
+                <RotateCcw className="size-3.5" />
+                放弃改动
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              disabled={savingPingConfig}
+              onClick={() => void handleSave()}
+              className="orbit-btn orbit-btn-primary px-3.5 py-1.5 text-xs disabled:opacity-50"
+            >
+              <Save className="size-3.5" />
+              {savingPingConfig ? "保存中..." : "保存到 Komari"}
+            </button>
+          </div>
         </div>
       </aside>
     </div>
