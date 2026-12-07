@@ -25,25 +25,33 @@ import { healthLevelToHex } from "@/lib/ping-stats";
 import { getRegionEmoji } from "@/lib/region";
 import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
 
+const DEG = Math.PI / 180;
+const ARC_STEPS = 48;
+const TRAIL_SEGMENTS = 8;
+
 interface GlobeNodePoint {
   node: DisplayNode;
   coord: [number, number];
+  /** Precomputed unit-sphere coordinates (lon=0 at +z, lat=90 at +y) */
+  ux: number;
+  uy: number;
+  uz: number;
   cityLabel: string;
   slots: ResolvedPingSlot[];
+  phase: number;
 }
 
-interface GlobeArc {
+interface PrecomputedArc {
   id: string;
   nodeUuid: string;
-  nodeName: string;
-  from: [number, number];
-  to: [number, number];
   label: string;
-  targetLabel: string;
   latencyMs: number | null;
   lossPercent: number;
   healthLevel: 0 | 1 | 2 | 3 | 4;
   phaseOffset: number;
+  speed: number;
+  /** Packed [ux, uy, uz, elevFactor] * (ARC_STEPS + 1) */
+  samples: Float32Array;
 }
 
 interface ProjectedHit {
@@ -61,12 +69,11 @@ const countriesFeature = feature(
 
 const graticule = geoGraticule10();
 
-function isPointVisible(
-  coord: [number, number],
-  rotation: [number, number, number]
-): boolean {
-  const center: [number, number] = [-rotation[0], -rotation[1]];
-  return geoDistance(coord, center) < Math.PI / 2 - 0.02;
+function toUnitSphere(lonDeg: number, latDeg: number): [number, number, number] {
+  const lon = lonDeg * DEG;
+  const lat = latDeg * DEG;
+  const cosLat = Math.cos(lat);
+  return [cosLat * Math.sin(lon), Math.sin(lat), cosLat * Math.cos(lon)];
 }
 
 function hashPhase(str: string): number {
@@ -77,7 +84,6 @@ function hashPhase(str: string): number {
   return h / 1000;
 }
 
-/** Normalize angle delta into [-180, 180] for shortest-path globe spin */
 function shortestAngleDelta(from: number, to: number): number {
   let diff = ((to - from + 540) % 360) - 180;
   if (diff < -180) diff += 360;
@@ -109,86 +115,145 @@ export function OrbitGlobe({
   const [autoRotate, setAutoRotate] = useState(settings.globeAutoRotate);
   const [hoveredHit, setHoveredHit] = useState<ProjectedHit | null>(null);
 
-  // Mutable animation state stored in refs for 60fps canvas rendering without React churn
-  const rotationRef = useRef<[number, number, number]>([-112, -22, 0]);
-  const targetRotationRef = useRef<[number, number] | null>(null);
-  const draggingRef = useRef(false);
-  const dragStartRef = useRef<{ x: number; y: number; rot: [number, number, number] } | null>(null);
-  const projectedHitsRef = useRef<ProjectedHit[]>([]);
-
   useEffect(() => {
     setAutoRotate(settings.globeAutoRotate);
   }, [settings.globeAutoRotate]);
 
+  // Precompute unit-sphere node positions once per node/ping update
   const globePoints = useMemo<GlobeNodePoint[]>(() => {
     return nodes.map((node) => {
       const geo = resolveNodeGeo(node);
+      const [ux, uy, uz] = toUnitSphere(geo.coord[0], geo.coord[1]);
       const bundle = pingBundles[node.uuid];
       return {
         node,
         coord: geo.coord,
+        ux,
+        uy,
+        uz,
         cityLabel: geo.label,
         slots: bundle?.slots ?? [],
+        phase: hashPhase(node.uuid) * Math.PI * 2,
       };
     });
   }, [nodes, pingBundles]);
 
-  const arcs = useMemo<GlobeArc[]>(() => {
-    const list: GlobeArc[] = [];
+  // Precompute great-circle elevated 3D samples ONCE per ping update (zero per-frame d3 overhead)
+  const precomputedArcs = useMemo<PrecomputedArc[]>(() => {
+    const list: PrecomputedArc[] = [];
     for (const pt of globePoints) {
       if (pt.node.presence === "offline") continue;
       for (const slot of pt.slots) {
-        // Avoid degenerate 0-length arc if target equals origin
-        const dist = geoDistance(pt.coord, slot.targetCoord);
+        const rawDist = geoDistance(pt.coord, slot.targetCoord);
         const dest: [number, number] =
-          dist < 0.025
+          rawDist < 0.025
             ? [slot.targetCoord[0] + 2.8, slot.targetCoord[1] + 1.6]
             : slot.targetCoord;
+
+        const interp = geoInterpolate(pt.coord, dest);
+        const dist = geoDistance(pt.coord, dest);
+        const maxLift = Math.min(0.25, 0.055 + dist * 0.115);
+
+        const samples = new Float32Array((ARC_STEPS + 1) * 4);
+        for (let i = 0; i <= ARC_STEPS; i++) {
+          const u = i / ARC_STEPS;
+          const [lon, lat] = interp(u);
+          const [ux, uy, uz] = toUnitSphere(lon, lat);
+          const elev = 1 + Math.sin(u * Math.PI) * maxLift;
+          const base = i * 4;
+          samples[base] = ux;
+          samples[base + 1] = uy;
+          samples[base + 2] = uz;
+          samples[base + 3] = elev;
+        }
+
+        const speed =
+          slot.latencyMs !== null
+            ? Math.max(0.18, Math.min(0.46, 0.42 - slot.latencyMs / 850))
+            : 0.24;
 
         list.push({
           id: `${pt.node.uuid}:${slot.taskId}`,
           nodeUuid: pt.node.uuid,
-          nodeName: pt.node.name,
-          from: pt.coord,
-          to: dest,
           label: slot.label,
-          targetLabel: slot.targetLabel,
           latencyMs: slot.latencyMs,
           lossPercent: slot.lossPercent,
           healthLevel: slot.healthLevel,
           phaseOffset: hashPhase(`${pt.node.uuid}-${slot.taskId}`),
+          speed,
+          samples,
         });
       }
     }
     return list;
   }, [globePoints]);
 
-  // Smoothly spin globe toward focused node when user hovers/selects a node card
+  // Refs read by the single persistent RAF loop (never tears down canvas on hover/focus)
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
+
+  const autoRotateRef = useRef(autoRotate);
+  autoRotateRef.current = autoRotate;
+
+  const globePointsRef = useRef(globePoints);
+  globePointsRef.current = globePoints;
+
+  const arcsRef = useRef(precomputedArcs);
+  arcsRef.current = precomputedArcs;
+
+  const focusedUuidRef = useRef<string | null>(focusedNodeUuid);
+  focusedUuidRef.current = focusedNodeUuid;
+
+  const hoveredUuidRef = useRef<string | null>(hoveredHit?.node.uuid ?? null);
+  hoveredUuidRef.current = hoveredHit?.node.uuid ?? null;
+
+  // Physics & rotation refs
+  const rotationRef = useRef<[number, number, number]>([-112, -22, 0]);
+  const velocityRef = useRef<[number, number]>([0, 0]); // deg/sec inertial coast
+  const targetRotationRef = useRef<[number, number] | null>(null);
+  const draggingRef = useRef(false);
+  const dragMetaRef = useRef<{
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    lastTs: number;
+  } | null>(null);
+  const projectedHitsRef = useRef<ProjectedHit[]>([]);
+
+  // Smoothly spin globe toward focused node
   useEffect(() => {
     if (!focusedNodeUuid) {
       targetRotationRef.current = null;
       return;
     }
-    const found = globePoints.find((p) => p.node.uuid === focusedNodeUuid);
+    const found = globePointsRef.current.find((p) => p.node.uuid === focusedNodeUuid);
     if (!found) return;
-    targetRotationRef.current = [-found.coord[0], Math.max(-52, Math.min(52, -found.coord[1]))];
-  }, [focusedNodeUuid, globePoints]);
+    velocityRef.current = [0, 0];
+    targetRotationRef.current = [
+      -found.coord[0],
+      Math.max(-52, Math.min(52, -found.coord[1])),
+    ];
+  }, [focusedNodeUuid]);
 
-  // Active telemetry summary for the right-hand HUD rail
   const activePoint = useMemo(() => {
     const id = hoveredHit?.node.uuid ?? focusedNodeUuid;
     if (id) return globePoints.find((p) => p.node.uuid === id) ?? null;
-    return globePoints.find((p) => p.slots.length > 0 && p.node.online) ?? globePoints[0] ?? null;
+    return (
+      globePoints.find((p) => p.slots.length > 0 && p.node.online) ??
+      globePoints[0] ??
+      null
+    );
   }, [globePoints, hoveredHit, focusedNodeUuid]);
 
-  // Main HiDPI Canvas 2D rendering loop
+  // Persistent 60/120fps HiDPI Canvas loop — mounts ONCE while expanded
   useEffect(() => {
     if (collapsed || !settings.showGlobe) return;
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
 
     let rafId = 0;
@@ -196,68 +261,29 @@ export function OrbitGlobe({
     let height = 300;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    const resize = () => {
-      const rect = container.getBoundingClientRect();
-      width = Math.max(260, Math.floor(rect.width));
-      height = Math.max(250, Math.floor(rect.height));
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-    };
+    // Reusable single d3 projection for continents + graticule
+    const mapProjection = geoOrthographic().clipAngle(90).precision(0.45);
+    const mapPath = geoPath(mapProjection, ctx);
 
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(container);
+    // Reusable typed buffers for projected arc points (zero GC per frame)
+    const arcX = new Float32Array(ARC_STEPS + 1);
+    const arcY = new Float32Array(ARC_STEPS + 1);
+    const arcZ = new Float32Array(ARC_STEPS + 1);
 
-    const draw = (nowMs: number) => {
-      const t = nowMs * 0.001;
+    // Cached gradients rebuilt only on resize or theme change
+    let cachedGradKey = "";
+    let haloGrad: CanvasGradient | null = null;
+    let sphereGrad: CanvasGradient | null = null;
+    let rimGrad: CanvasGradient | null = null;
 
-      // Update rotation
-      if (!draggingRef.current) {
-        if (targetRotationRef.current) {
-          const [tLon, tLat] = targetRotationRef.current;
-          const cur = rotationRef.current;
-          const dLon = shortestAngleDelta(cur[0], tLon);
-          const dLat = tLat - cur[1];
-          rotationRef.current = [cur[0] + dLon * 0.085, cur[1] + dLat * 0.085, 0];
-        } else if (autoRotate && !hoveredHit) {
-          rotationRef.current = [
-            (rotationRef.current[0] - 0.14) % 360,
-            rotationRef.current[1],
-            0,
-          ];
-        }
-      }
+    const rebuildGradients = (cx: number, cy: number, radius: number, dark: boolean) => {
+      const key = `${cx.toFixed(1)}:${cy.toFixed(1)}:${radius.toFixed(1)}:${dark ? 1 : 0}`;
+      if (key === cachedGradKey) return;
+      cachedGradKey = key;
 
-      const cx = width * 0.5;
-      const cy = height * 0.51;
-      const radius = Math.min(width * 0.43, height * 0.44);
-
-      const projection = geoOrthographic()
-        .translate([cx, cy])
-        .scale(radius)
-        .clipAngle(90)
-        .rotate(rotationRef.current);
-
-      const path = geoPath(projection, ctx);
-
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, width, height);
-
-      // 1. Soft atmospheric halo behind globe
-      const haloGrad = ctx.createRadialGradient(
-        cx,
-        cy,
-        radius * 0.86,
-        cx,
-        cy,
-        radius * 1.24
-      );
-      if (isDark) {
-        haloGrad.addColorStop(0, "rgba(56, 189, 248, 0.18)");
+      haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.86, cx, cy, radius * 1.24);
+      if (dark) {
+        haloGrad.addColorStop(0, "rgba(56, 189, 248, 0.17)");
         haloGrad.addColorStop(0.55, "rgba(56, 189, 248, 0.045)");
         haloGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
       } else {
@@ -265,13 +291,8 @@ export function OrbitGlobe({
         haloGrad.addColorStop(0.6, "rgba(2, 132, 199, 0.03)");
         haloGrad.addColorStop(1, "rgba(2, 132, 199, 0)");
       }
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.24, 0, Math.PI * 2);
-      ctx.fillStyle = haloGrad;
-      ctx.fill();
 
-      // 2. Luminous glass sphere fill
-      const sphereGrad = ctx.createRadialGradient(
+      sphereGrad = ctx.createRadialGradient(
         cx - radius * 0.34,
         cy - radius * 0.34,
         radius * 0.08,
@@ -279,7 +300,7 @@ export function OrbitGlobe({
         cy,
         radius
       );
-      if (isDark) {
+      if (dark) {
         sphereGrad.addColorStop(0, "rgba(32, 52, 79, 0.58)");
         sphereGrad.addColorStop(0.65, "rgba(13, 22, 36, 0.78)");
         sphereGrad.addColorStop(1, "rgba(8, 14, 24, 0.92)");
@@ -288,173 +309,320 @@ export function OrbitGlobe({
         sphereGrad.addColorStop(0.68, "rgba(235, 243, 252, 0.92)");
         sphereGrad.addColorStop(1, "rgba(213, 228, 244, 0.88)");
       }
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fillStyle = sphereGrad;
-      ctx.fill();
 
-      // 3. Fine graticule lines
-      ctx.beginPath();
-      path(graticule);
-      ctx.strokeStyle = isDark
-        ? "rgba(148, 186, 224, 0.085)"
-        : "rgba(15, 23, 42, 0.065)";
-      ctx.lineWidth = 0.65;
-      ctx.stroke();
-
-      // 4. Vector continents (luminous fill + hairline outline)
-      ctx.beginPath();
-      path(countriesFeature);
-      ctx.fillStyle = isDark
-        ? "rgba(56, 189, 248, 0.11)"
-        : "rgba(14, 116, 144, 0.1)";
-      ctx.fill();
-      ctx.strokeStyle = isDark
-        ? "rgba(125, 211, 252, 0.32)"
-        : "rgba(2, 132, 199, 0.28)";
-      ctx.lineWidth = 0.75;
-      ctx.stroke();
-
-      // 5. Crisp Fresnel rim edge on sphere
-      const rimGrad = ctx.createRadialGradient(cx, cy, radius * 0.82, cx, cy, radius);
-      if (isDark) {
+      rimGrad = ctx.createRadialGradient(cx, cy, radius * 0.82, cx, cy, radius);
+      if (dark) {
         rimGrad.addColorStop(0, "rgba(56, 189, 248, 0)");
         rimGrad.addColorStop(1, "rgba(125, 211, 252, 0.24)");
       } else {
         rimGrad.addColorStop(0, "rgba(2, 132, 199, 0)");
         rimGrad.addColorStop(1, "rgba(2, 132, 199, 0.14)");
       }
+    };
+
+    const resize = () => {
+      const rect = container.getBoundingClientRect();
+      const nextW = Math.max(260, Math.floor(rect.width));
+      const nextH = Math.max(250, Math.floor(rect.height));
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (nextW === width && nextH === height && nextDpr === dpr && canvas.width > 0) {
+        return;
+      }
+      width = nextW;
+      height = nextH;
+      dpr = nextDpr;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      cachedGradKey = "";
+    };
+
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(container);
+
+    let lastNow = performance.now();
+
+    const draw = (nowMs: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastNow) / 1000));
+      lastNow = nowMs;
+      const t = nowMs * 0.001;
+
+      const dark = isDarkRef.current;
+      const points = globePointsRef.current;
+      const arcs = arcsRef.current;
+      const focusId = hoveredUuidRef.current ?? focusedUuidRef.current;
+
+      // Frame-rate-independent rotation kinematics
+      if (!draggingRef.current) {
+        const target = targetRotationRef.current;
+        if (target) {
+          const cur = rotationRef.current;
+          const ease = 1 - Math.exp(-7.5 * dt);
+          const dLon = shortestAngleDelta(cur[0], target[0]);
+          const dLat = target[1] - cur[1];
+          rotationRef.current = [cur[0] + dLon * ease, cur[1] + dLat * ease, 0];
+        } else {
+          const vel = velocityRef.current;
+          const speedMag = Math.hypot(vel[0], vel[1]);
+          if (speedMag > 0.4) {
+            const nextLon = rotationRef.current[0] + vel[0] * dt;
+            const nextLat = Math.max(-62, Math.min(62, rotationRef.current[1] + vel[1] * dt));
+            rotationRef.current = [nextLon, nextLat, 0];
+            const damping = Math.exp(-4.2 * dt);
+            velocityRef.current = [vel[0] * damping, vel[1] * damping];
+          } else {
+            velocityRef.current = [0, 0];
+            if (autoRotateRef.current && !hoveredUuidRef.current) {
+              // Gentle 7.5 deg/sec continuous spin
+              rotationRef.current = [
+                (rotationRef.current[0] - 7.5 * dt) % 360,
+                rotationRef.current[1],
+                0,
+              ];
+            }
+          }
+        }
+      }
+
+      const cx = width * 0.5;
+      const cy = height * 0.51;
+      const radius = Math.min(width * 0.43, height * 0.44);
+      rebuildGradients(cx, cy, radius, dark);
+
+      const rot = rotationRef.current;
+      mapProjection.translate([cx, cy]).scale(radius).rotate(rot);
+
+      // Compute rotation matrix scalars ONCE for the entire frame
+      const rLon = rot[0] * DEG;
+      const rLat = rot[1] * DEG;
+      const cosLon = Math.cos(rLon);
+      const sinLon = Math.sin(rLon);
+      const cosLat = Math.cos(rLat);
+      const sinLat = Math.sin(rLat);
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+
+      // 1. Atmospheric halo
+      if (haloGrad) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * 1.24, 0, Math.PI * 2);
+        ctx.fillStyle = haloGrad;
+        ctx.fill();
+      }
+
+      // 2. Luminous glass sphere
+      if (sphereGrad) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = sphereGrad;
+        ctx.fill();
+      }
+
+      // 3. Subtle graticule
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fillStyle = rimGrad;
+      mapPath(graticule);
+      ctx.strokeStyle = dark
+        ? "rgba(148, 186, 224, 0.08)"
+        : "rgba(15, 23, 42, 0.06)";
+      ctx.lineWidth = 0.65;
+      ctx.stroke();
+
+      // 4. Vector continents
+      ctx.beginPath();
+      mapPath(countriesFeature);
+      ctx.fillStyle = dark
+        ? "rgba(56, 189, 248, 0.11)"
+        : "rgba(14, 116, 144, 0.1)";
       ctx.fill();
-      ctx.strokeStyle = isDark
+      ctx.strokeStyle = dark
+        ? "rgba(125, 211, 252, 0.3)"
+        : "rgba(2, 132, 199, 0.26)";
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+
+      // 5. Fresnel rim glow
+      if (rimGrad) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = rimGrad;
+        ctx.fill();
+      }
+      ctx.strokeStyle = dark
         ? "rgba(125, 211, 252, 0.34)"
         : "rgba(2, 132, 199, 0.22)";
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // 6. Elevated great-circle Ping arcs
-      const focusId = hoveredHit?.node.uuid ?? focusedNodeUuid;
-      const centerGeo: [number, number] = [-rotationRef.current[0], -rotationRef.current[1]];
+      // 6. Fast 3D projected elevated Ping arcs + continuous comet pulse
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
 
-      for (const arc of arcs) {
+      for (let a = 0; a < arcs.length; a++) {
+        const arc = arcs[a];
         const isFocusedArc = !focusId || arc.nodeUuid === focusId;
-        const arcColor = healthLevelToHex(arc.healthLevel, isDark);
-        const interp = geoInterpolate(arc.from, arc.to);
-        const angularDist = geoDistance(arc.from, arc.to);
-        const maxLift = Math.min(0.26, 0.055 + angularDist * 0.11);
-        const steps = 32;
+        const samples = arc.samples;
 
-        const pts: Array<{ x: number; y: number; visible: boolean }> = [];
-        for (let i = 0; i <= steps; i++) {
-          const u = i / steps;
-          const geoPt = interp(u);
-          const vis = geoDistance(geoPt, centerGeo) < Math.PI / 2 + 0.06;
-          const elevScale = radius * (1 + Math.sin(u * Math.PI) * maxLift);
-          const p = geoOrthographic()
-            .translate([cx, cy])
-            .scale(elevScale)
-            .rotate(rotationRef.current)(geoPt);
-          if (p) {
-            pts.push({ x: p[0], y: p[1], visible: vis });
-          }
+        // Project all ARC_STEPS+1 points with pure scalar multiply-add (0 allocations)
+        let anyVisible = false;
+        for (let i = 0; i <= ARC_STEPS; i++) {
+          const base = i * 4;
+          const ux = samples[base];
+          const uy = samples[base + 1];
+          const uz = samples[base + 2];
+          const elev = samples[base + 3];
+
+          // Rotate around Y by rLon, then tilt around X by rLat
+          const x1 = ux * cosLon + uz * sinLon;
+          const z1 = -ux * sinLon + uz * cosLon;
+          const y2 = uy * cosLat + z1 * sinLat;
+          const z2 = z1 * cosLat - uy * sinLat;
+
+          const s = radius * elev;
+          arcX[i] = cx + s * x1;
+          arcY[i] = cy - s * y2;
+          arcZ[i] = z2;
+          if (z2 > -0.05) anyVisible = true;
         }
 
-        if (pts.length < 2) continue;
+        if (!anyVisible) continue;
 
-        ctx.save();
+        const arcColor = healthLevelToHex(arc.healthLevel, dark);
+
+        // Draw smooth elevated arc curve
         ctx.beginPath();
-        let started = false;
-        for (const p of pts) {
-          if (!p.visible) {
-            started = false;
+        let drawing = false;
+        for (let i = 0; i <= ARC_STEPS; i++) {
+          if (arcZ[i] < -0.04) {
+            drawing = false;
             continue;
           }
-          if (!started) {
-            ctx.moveTo(p.x, p.y);
-            started = true;
+          if (!drawing) {
+            ctx.moveTo(arcX[i], arcY[i]);
+            drawing = true;
           } else {
-            ctx.lineTo(p.x, p.y);
+            ctx.lineTo(arcX[i], arcY[i]);
           }
         }
 
         ctx.strokeStyle = arcColor;
-        ctx.globalAlpha = isFocusedArc ? (focusId ? 0.85 : 0.44) : 0.1;
-        ctx.lineWidth = isFocusedArc && focusId ? 1.85 : 1.15;
+        ctx.globalAlpha = isFocusedArc ? (focusId ? 0.78 : 0.36) : 0.08;
+        ctx.lineWidth = isFocusedArc && focusId ? 1.65 : 1.05;
         if (arc.lossPercent >= 5) {
           ctx.setLineDash([4, 4]);
         }
         ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Animated pulse packet traveling along the ping arc
-        const speed =
-          arc.latencyMs !== null
-            ? Math.max(0.16, Math.min(0.42, 0.38 - arc.latencyMs / 950))
-            : 0.22;
-        const progress = (t * speed + arc.phaseOffset) % 1;
-        const idx = Math.floor(progress * (pts.length - 1));
-        const head = pts[idx];
-
-        if (head?.visible && isFocusedArc) {
-          // Soft glow halo around packet
-          ctx.beginPath();
-          ctx.arc(head.x, head.y, focusId ? 4.8 : 3.4, 0, Math.PI * 2);
-          ctx.fillStyle = arcColor;
-          ctx.globalAlpha = focusId ? 0.32 : 0.22;
-          ctx.fill();
-
-          // Bright core
-          ctx.beginPath();
-          ctx.arc(head.x, head.y, focusId ? 2.1 : 1.5, 0, Math.PI * 2);
-          ctx.fillStyle = isDark ? "#ffffff" : arcColor;
-          ctx.globalAlpha = focusId ? 0.96 : 0.78;
-          ctx.fill();
+        if (arc.lossPercent >= 5) {
+          ctx.setLineDash([]);
         }
 
-        // Destination beacon dot when focused
-        const destPt = pts[pts.length - 1];
-        if (focusId && isFocusedArc && destPt?.visible) {
-          ctx.beginPath();
-          ctx.arc(destPt.x, destPt.y, 2.8, 0, Math.PI * 2);
-          ctx.fillStyle = arcColor;
-          ctx.globalAlpha = 0.95;
-          ctx.fill();
+        // Sub-pixel continuous comet trail & luminous head
+        if (isFocusedArc) {
+          const headProgress = (t * arc.speed + arc.phaseOffset) % 1;
+          const trailSpan = 0.16;
 
-          // Compact inline latency badge at target end
-          const badge = `${arc.label} ${
-            arc.latencyMs !== null ? `${Math.round(arc.latencyMs)}ms` : "-"
-          }`;
-          ctx.font = '500 10px "Inter", system-ui, sans-serif';
-          const tw = ctx.measureText(badge).width;
-          const bx = destPt.x + 7;
-          const by = destPt.y - 9;
+          const sampleAt = (u: number): [number, number, number] => {
+            const clamped = u < 0 ? 0 : u > 1 ? 1 : u;
+            const fIdx = clamped * ARC_STEPS;
+            const i0 = Math.floor(fIdx);
+            const i1 = i0 < ARC_STEPS ? i0 + 1 : ARC_STEPS;
+            const frac = fIdx - i0;
+            return [
+              arcX[i0] + (arcX[i1] - arcX[i0]) * frac,
+              arcY[i0] + (arcY[i1] - arcY[i0]) * frac,
+              arcZ[i0] + (arcZ[i1] - arcZ[i0]) * frac,
+            ];
+          };
 
-          ctx.globalAlpha = 0.92;
-          ctx.fillStyle = isDark ? "rgba(8, 12, 18, 0.86)" : "rgba(255, 255, 255, 0.92)";
-          ctx.strokeStyle = arcColor;
-          ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          ctx.roundRect(bx, by, tw + 10, 17, 5);
-          ctx.fill();
-          ctx.stroke();
+          // Smooth fading comet tail
+          for (let seg = 0; seg < TRAIL_SEGMENTS; seg++) {
+            const u0 = headProgress - ((seg + 1) / TRAIL_SEGMENTS) * trailSpan;
+            const u1 = headProgress - (seg / TRAIL_SEGMENTS) * trailSpan;
+            if (u1 <= 0) continue;
+            const [x0, y0, z0] = sampleAt(Math.max(0, u0));
+            const [x1, y1, z1] = sampleAt(u1);
+            if (z0 < -0.02 || z1 < -0.02) continue;
 
-          ctx.fillStyle = isDark ? "#eef4fb" : "#0f172a";
-          ctx.fillText(badge, bx + 5, by + 11.5);
+            const fade = 1 - seg / TRAIL_SEGMENTS;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.strokeStyle = arcColor;
+            ctx.globalAlpha = fade * fade * (focusId ? 0.92 : 0.65);
+            ctx.lineWidth = (focusId ? 2.6 : 1.9) * (0.35 + 0.65 * fade);
+            ctx.stroke();
+          }
+
+          // Luminous packet head
+          const [hx, hy, hz] = sampleAt(headProgress);
+          if (hz > -0.02) {
+            ctx.beginPath();
+            ctx.arc(hx, hy, focusId ? 5.2 : 3.6, 0, Math.PI * 2);
+            ctx.fillStyle = arcColor;
+            ctx.globalAlpha = focusId ? 0.3 : 0.2;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(hx, hy, focusId ? 2.1 : 1.5, 0, Math.PI * 2);
+            ctx.fillStyle = dark ? "#ffffff" : arcColor;
+            ctx.globalAlpha = focusId ? 0.98 : 0.84;
+            ctx.fill();
+          }
+
+          // Destination endpoint dot + inline pill when focused
+          if (focusId && arcZ[ARC_STEPS] > 0.01) {
+            const dx = arcX[ARC_STEPS];
+            const dy = arcY[ARC_STEPS];
+
+            ctx.beginPath();
+            ctx.arc(dx, dy, 2.8, 0, Math.PI * 2);
+            ctx.fillStyle = arcColor;
+            ctx.globalAlpha = 0.95;
+            ctx.fill();
+
+            const badge = `${arc.label} ${
+              arc.latencyMs !== null ? `${Math.round(arc.latencyMs)}ms` : "-"
+            }`;
+            ctx.font = '500 10px "Inter", system-ui, sans-serif';
+            const tw = ctx.measureText(badge).width;
+            const bx = dx + 7;
+            const by = dy - 9;
+
+            ctx.globalAlpha = 0.92;
+            ctx.fillStyle = dark
+              ? "rgba(8, 12, 18, 0.88)"
+              : "rgba(255, 255, 255, 0.94)";
+            ctx.strokeStyle = arcColor;
+            ctx.lineWidth = 0.85;
+            ctx.beginPath();
+            ctx.roundRect(bx, by, tw + 10, 17, 5);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = dark ? "#eef4fb" : "#0f172a";
+            ctx.fillText(badge, bx + 5, by + 11.5);
+          }
         }
-
-        ctx.restore();
       }
 
-      // 7. Server node beacons + hit-test cache
+      // 7. Server node beacons (also fast 3D projected)
+      ctx.globalAlpha = 1;
       const hits: ProjectedHit[] = [];
-      for (const pt of globePoints) {
-        if (!isPointVisible(pt.coord, rotationRef.current)) continue;
-        const pos = projection(pt.coord);
-        if (!pos) continue;
 
-        const [x, y] = pos;
+      for (let i = 0; i < points.length; i++) {
+        const pt = points[i];
+        const x1 = pt.ux * cosLon + pt.uz * sinLon;
+        const z1 = -pt.ux * sinLon + pt.uz * cosLon;
+        const y2 = pt.uy * cosLat + z1 * sinLat;
+        const z2 = z1 * cosLat - pt.uy * sinLat;
+        if (z2 < 0.02) continue;
+
+        const x = cx + radius * x1;
+        const y = cy - radius * y2;
+
         hits.push({
           node: pt.node,
           x,
@@ -465,26 +633,22 @@ export function OrbitGlobe({
 
         const isFocused = focusId === pt.node.uuid;
         const dotColor =
-          pt.node.presence === "online"
-            ? isDark
+          pt.node.presence === "offline"
+            ? dark
+              ? "#fb7185"
+              : "#e11d48"
+            : dark
               ? "#38bdf8"
-              : "#0284c7"
-            : pt.node.presence === "syncing"
-              ? "#38bdf8"
-              : isDark
-                ? "#fb7185"
-                : "#e11d48";
+              : "#0284c7";
 
-        // Outer breathing ring
-        const pulse = (Math.sin(t * 2.4 + hashPhase(pt.node.uuid) * 6.28) + 1) * 0.5;
-        ctx.save();
+        const pulse = (Math.sin(t * 2.2 + pt.phase) + 1) * 0.5;
+
         ctx.beginPath();
-        ctx.arc(x, y, isFocused ? 9 + pulse * 4 : 5.5 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.arc(x, y, isFocused ? 9 + pulse * 3.8 : 5.2 + pulse * 2.2, 0, Math.PI * 2);
         ctx.fillStyle = dotColor;
         ctx.globalAlpha = isFocused ? 0.28 : 0.14;
         ctx.fill();
 
-        // Inner crisp node dot
         ctx.beginPath();
         ctx.arc(x, y, isFocused ? 4.2 : 3.0, 0, Math.PI * 2);
         ctx.fillStyle = dotColor;
@@ -494,9 +658,8 @@ export function OrbitGlobe({
         ctx.beginPath();
         ctx.arc(x, y, isFocused ? 1.8 : 1.2, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
-        ctx.globalAlpha = 0.9;
+        ctx.globalAlpha = 0.92;
         ctx.fill();
-        ctx.restore();
       }
 
       projectedHitsRef.current = hits;
@@ -509,7 +672,7 @@ export function OrbitGlobe({
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [collapsed, settings.showGlobe, isDark, autoRotate, arcs, globePoints, focusedNodeUuid, hoveredHit]);
+  }, [collapsed, settings.showGlobe]);
 
   if (!settings.showGlobe) return null;
 
@@ -534,35 +697,59 @@ export function OrbitGlobe({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     draggingRef.current = true;
     targetRotationRef.current = null;
-    dragStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      rot: [...rotationRef.current] as [number, number, number],
+    velocityRef.current = [0, 0];
+    dragMetaRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTs: performance.now(),
     };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (draggingRef.current && dragStartRef.current) {
-      const dx = e.clientX - dragStartRef.current.x;
-      const dy = e.clientY - dragStartRef.current.y;
+    if (draggingRef.current && dragMetaRef.current) {
+      const now = performance.now();
+      const dt = Math.max(0.004, (now - dragMetaRef.current.lastTs) / 1000);
+      const dx = e.clientX - dragMetaRef.current.lastX;
+      const dy = e.clientY - dragMetaRef.current.lastY;
+
+      const dLon = dx * 0.38;
+      const dLat = -dy * 0.34;
       rotationRef.current = [
-        dragStartRef.current.rot[0] + dx * 0.42,
-        Math.max(-62, Math.min(62, dragStartRef.current.rot[1] - dy * 0.38)),
+        rotationRef.current[0] + dLon,
+        Math.max(-62, Math.min(62, rotationRef.current[1] + dLat)),
         0,
       ];
+
+      // Low-pass filtered angular velocity for smooth inertial glide on release
+      const vx = Math.max(-220, Math.min(220, dLon / dt));
+      const vy = Math.max(-160, Math.min(160, dLat / dt));
+      velocityRef.current = [
+        velocityRef.current[0] * 0.45 + vx * 0.55,
+        velocityRef.current[1] * 0.45 + vy * 0.55,
+      ];
+
+      dragMetaRef.current.lastX = e.clientX;
+      dragMetaRef.current.lastY = e.clientY;
+      dragMetaRef.current.lastTs = now;
       return;
     }
+
     const hit = findNearestHit(e.clientX, e.clientY);
-    setHoveredHit(hit);
+    setHoveredHit((prev) =>
+      prev?.node.uuid === hit?.node.uuid ? prev : hit
+    );
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const start = dragStartRef.current;
+    const meta = dragMetaRef.current;
     draggingRef.current = false;
-    dragStartRef.current = null;
+    dragMetaRef.current = null;
 
-    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) {
+    if (meta && Math.hypot(e.clientX - meta.startX, e.clientY - meta.startY) < 5) {
+      velocityRef.current = [0, 0];
       const hit = findNearestHit(e.clientX, e.clientY);
       if (hit) {
         setFocusedNodeUuid(
@@ -576,6 +763,7 @@ export function OrbitGlobe({
 
   const resetView = () => {
     setFocusedNodeUuid(null);
+    velocityRef.current = [0, 0];
     targetRotationRef.current = [-112, -22];
     onSelectRegionFilter?.(null);
   };
@@ -593,13 +781,12 @@ export function OrbitGlobe({
               全球轨道拓扑 · Ping 飞线
             </h2>
             <p className="text-[11px] text-fg-muted">
-              拖拽旋转 · 点击节点聚焦该机延迟链路（最多 3 条/机）
+              拖拽旋转（带惯性）· 点击节点聚焦该机延迟链路（最多 3 条/机）
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5">
-          {/* Health Legend */}
           <div className="hidden items-center gap-2.5 pr-2 text-[11px] text-fg-muted md:flex">
             <span className="inline-flex items-center gap-1">
               <i className="health-bg-1 size-2 rounded-full" /> 极佳
@@ -673,7 +860,6 @@ export function OrbitGlobe({
               )}
             />
 
-            {/* Floating Hover Tooltip */}
             {hoveredHit ? (
               <div
                 className="pointer-events-none absolute z-10 rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-3 py-2 text-xs shadow-xl backdrop-blur-md"
@@ -728,7 +914,9 @@ export function OrbitGlobe({
                     </div>
                     <p className="mt-0.5 text-xs text-fg-muted">
                       节点坐标：{activePoint.cityLabel} ·{" "}
-                      {focusedNodeUuid === activePoint.node.uuid ? "已锁定聚焦" : "悬浮卡片可实时切换"}
+                      {focusedNodeUuid === activePoint.node.uuid
+                        ? "已锁定聚焦"
+                        : "悬浮卡片可实时切换"}
                     </p>
                   </div>
 
@@ -743,7 +931,6 @@ export function OrbitGlobe({
                   </button>
                 </div>
 
-                {/* Up to 3 Ping Arcs of the active node */}
                 <div className="space-y-2">
                   {activePoint.slots.length > 0 ? (
                     activePoint.slots.map((slot) => (
@@ -803,7 +990,6 @@ export function OrbitGlobe({
               </div>
             )}
 
-            {/* Quick Node Pills for effortless globe jump */}
             <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[var(--border)] pt-3">
               {globePoints.slice(0, 8).map((pt) => {
                 const selected = focusedNodeUuid === pt.node.uuid;
