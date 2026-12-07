@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks: {
             "vendor-charts": ["recharts"],
-            "vendor-geo": ["d3-geo", "topojson-client", "world-atlas/countries-110m.json"],
+            "vendor-geo": ["d3-geo", "topojson-client", "world-atlas/land-110m.json"],
           },
         },
       },
