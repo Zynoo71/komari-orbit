@@ -199,19 +199,19 @@ function CompactMetric({
 
   return (
     <div className="min-w-0" title={title}>
-      <div className="flex items-baseline justify-between gap-1">
+      <div className="flex items-baseline justify-between gap-1 leading-tight">
         <span className="text-[11px] text-fg-muted">{label}</span>
         <AnimatedNumber
           value={p}
           format={fmtPct1}
           className={cn(
-            "text-[12px] font-semibold tabular-nums transition-colors duration-400",
+            "text-[11.5px] font-semibold tabular-nums transition-colors duration-400",
             valueColor
           )}
         />
       </div>
-      <FluidBar percent={p} minVisible={3} heightClass="mt-1 h-[4px]" />
-      <div className="mt-1 truncate text-[10px] text-fg-subtle tabular-nums">
+      <FluidBar percent={p} minVisible={3} heightClass="mt-1 h-[3.5px]" />
+      <div className="mt-0.5 truncate text-[10px] leading-tight text-fg-subtle tabular-nums">
         {sub}
       </div>
     </div>
@@ -266,7 +266,7 @@ function PingDualWells({
   if (slots.length === 1) {
     const s = slots[0];
     return (
-      <div className="mt-3 grid min-h-[78px] grid-cols-2 gap-2.5">
+      <div className="mt-2.5 grid min-h-[72px] grid-cols-2 gap-2.5">
         <div className="orbit-well flex flex-col justify-center rounded-xl px-3 py-2.5">
           <div className="mb-2 flex items-baseline justify-between gap-2 text-[12px]">
             <span className="truncate text-fg-muted" title={s.taskName}>
@@ -310,7 +310,7 @@ function PingDualWells({
   // 2–3 slots -> unified calm well with crisp SVG sparkline per probe
   if (slots.length > 1) {
     return (
-      <div className="orbit-well mt-3 flex min-h-[78px] flex-col justify-center gap-2 rounded-xl px-3 py-2.5">
+      <div className="orbit-well mt-2.5 flex min-h-[72px] flex-col justify-center gap-1.5 rounded-xl px-3 py-2">
         {slots.map((s) => (
           <div
             key={s.taskId}
@@ -465,7 +465,7 @@ export function NodeCard({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl p-4",
+        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl px-4 py-3.5",
         isFocused && "orbit-glass-focused",
         m.isOffline && "opacity-75"
       )}
@@ -505,7 +505,7 @@ export function NodeCard({
           </div>
         </header>
 
-        <div className="mt-2.5 flex items-center justify-between gap-2">
+        <div className="mt-2 flex items-center justify-between gap-2">
           <span
             className={cn(
               "orbit-pill tabular-nums",
@@ -521,7 +521,7 @@ export function NodeCard({
           ) : null}
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3.5">
+        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5">
           <MetricRow
             label="CPU"
             percent={m.isOffline ? 0 : node.cpu}
@@ -578,7 +578,7 @@ export function NodeCard({
       </div>
 
       <div>
-        <div className="mt-4 grid grid-cols-3 gap-1.5">
+        <div className="mt-3 grid grid-cols-3 gap-1.5">
           <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2 py-2 text-[11px] tabular-nums">
             <div className="flex items-center gap-0.5 truncate text-ok">
               <ChevronUp className="size-3 shrink-0" />
@@ -675,7 +675,7 @@ export function CompactNodeCard({
         if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
       }}
       className={cn(
-        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl p-3",
+        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl px-3 py-2",
         isFocused && "orbit-glass-focused",
         m.isOffline && "opacity-75"
       )}
@@ -716,7 +716,7 @@ export function CompactNodeCard({
         </header>
 
         {/* Row 2: Symmetric Uptime & Price Pills */}
-        <div className="mt-2 flex items-center justify-between gap-1.5">
+        <div className="mt-1.5 flex items-center justify-between gap-1.5">
           <span
             className={cn(
               "rounded-full bg-[var(--pill-bg)] px-2 py-0.5 text-[10px] leading-tight text-fg-muted tabular-nums",
@@ -735,7 +735,7 @@ export function CompactNodeCard({
         </div>
 
         {/* Row 3: Identical 2x2 Metrics Grid with concise secondary values */}
-        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
+        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
           <CompactMetric
             label="CPU"
             percent={m.isOffline ? 0 : node.cpu}
@@ -799,8 +799,8 @@ export function CompactNodeCard({
 
       <div>
         {/* Row 4: Identical 3 Recessed Wells (Speed | Total Traffic | Expiry & Value) with clean unit formatting */}
-        <div className="mt-3 grid grid-cols-3 gap-1.5 text-[10px] leading-snug tabular-nums">
-          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5">
+        <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10px] leading-tight tabular-nums">
+          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1">
             <AnimatedNumber
               value={m.isOffline ? 0 : node.net_out}
               format={fmtSpeedUpCompact}
@@ -813,7 +813,7 @@ export function CompactNodeCard({
             />
           </div>
 
-          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-fg-muted">
+          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1 text-fg-muted">
             <AnimatedNumber
               value={node.net_total_up}
               format={fmtBytesUpCompact}
@@ -826,7 +826,7 @@ export function CompactNodeCard({
             />
           </div>
 
-          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1.5 text-fg-muted">
+          <div className="orbit-well flex flex-col justify-center gap-0.5 rounded-lg px-2 py-1 text-fg-muted">
             <span
               className={cn(
                 "truncate",
@@ -843,7 +843,7 @@ export function CompactNodeCard({
         </div>
 
         {/* Row 5: Fixed-height Ping Well so neighboring cards stay 100% horizontally aligned */}
-        <div className="orbit-well mt-2 flex min-h-[58px] flex-col justify-center gap-1 rounded-lg px-2.5 py-2">
+        <div className="orbit-well mt-1.5 flex min-h-[48px] flex-col justify-center gap-0.5 rounded-lg px-2.5 py-1">
           {slots.length === 1 ? (
             (() => {
               const s = slots[0];
