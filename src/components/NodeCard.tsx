@@ -404,7 +404,7 @@ export function NodeCard({
   node: DisplayNode;
   onOpenPingConfig: (nodeUuid: string) => void;
 }) {
-  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+  const { pingBundles, isAdmin, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
   const bundle = pingBundles[node.uuid];
   const slots = bundle?.slots ?? [];
   const isFocused = focusedNodeUuid === node.uuid;
@@ -446,18 +446,20 @@ export function NodeCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenPingConfig(node.uuid);
-              }}
-              className="flex size-6 items-center justify-center rounded-lg text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
-              title="配置该机 Ping 检测（最多 3 条）"
-              aria-label={`配置 ${node.name} 的 Ping 检测`}
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </button>
+            {isAdmin ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenPingConfig(node.uuid);
+                }}
+                className="flex size-6 items-center justify-center rounded-lg text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
+                title="配置该机 Ping 检测（最多 3 条）"
+                aria-label={`配置 ${node.name} 的 Ping 检测`}
+              >
+                <SlidersHorizontal className="size-3.5" />
+              </button>
+            ) : null}
 
             <OsIcon os={node.os} className="size-[16px]" />
             <FlagBadge region={node.region} />
@@ -573,7 +575,7 @@ export function CompactNodeCard({
   node: DisplayNode;
   onOpenPingConfig: (nodeUuid: string) => void;
 }) {
-  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+  const { pingBundles, isAdmin, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
   const bundle = pingBundles[node.uuid];
   const slots = bundle?.slots ?? [];
   const isFocused = focusedNodeUuid === node.uuid;
@@ -616,18 +618,20 @@ export function CompactNodeCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenPingConfig(node.uuid);
-              }}
-              className="flex size-5 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
-              title="配置 Ping"
-              aria-label={`配置 ${node.name} 的 Ping 检测`}
-            >
-              <SlidersHorizontal className="size-3" />
-            </button>
+            {isAdmin ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenPingConfig(node.uuid);
+                }}
+                className="flex size-5 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
+                title="配置 Ping"
+                aria-label={`配置 ${node.name} 的 Ping 检测`}
+              >
+                <SlidersHorizontal className="size-3" />
+              </button>
+            ) : null}
             <OsIcon os={node.os} className="size-3.5" />
             <FlagBadge region={node.region} className="h-3 w-4.5" />
           </div>
@@ -871,7 +875,7 @@ function NodeListRow({
   node: DisplayNode;
   onOpenPingConfig: (nodeUuid: string) => void;
 }) {
-  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+  const { pingBundles, isAdmin, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
   const bundle = pingBundles[node.uuid];
   const slots = bundle?.slots ?? [];
   const isFocused = focusedNodeUuid === node.uuid;
@@ -1024,18 +1028,20 @@ function NodeListRow({
           {m.remainingDaysText}
         </span>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenPingConfig(node.uuid);
-          }}
-          className="flex size-6 items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-[var(--surface-hover)] hover:text-fg"
-          title="配置该机 Ping 检测"
-          aria-label={`配置 ${node.name} 的 Ping 检测`}
-        >
-          <SlidersHorizontal className="size-3.5" />
-        </button>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenPingConfig(node.uuid);
+            }}
+            className="flex size-6 items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-[var(--surface-hover)] hover:text-fg"
+            title="配置该机 Ping 检测"
+            aria-label={`配置 ${node.name} 的 Ping 检测`}
+          >
+            <SlidersHorizontal className="size-3.5" />
+          </button>
+        ) : null}
       </div>
     </div>
   );

@@ -10,12 +10,14 @@ import {
 } from "react";
 import {
   enableMockMode,
+  fetchMe,
   fetchMetricDefinitions,
   fetchNodes,
   fetchPingHistory,
   fetchPingMetricStats,
   fetchPublicInfo,
   isMockMode,
+  saveThemeSettingsToServer,
   tryFetchLatestStatusSnapshot,
 } from "@/lib/api";
 import { calcOverview, mergeNodes } from "@/lib/metrics";
@@ -59,6 +61,7 @@ interface AppContextValue {
   loading: boolean;
   liveReady: boolean;
   mockActive: boolean;
+  isAdmin: boolean;
   error: string | null;
   sitename: string;
   publicInfo: PublicInfo | null;
@@ -69,8 +72,10 @@ interface AppContextValue {
   loadRetentionHours: number;
   pingConfig: OrbitPingConfig;
   hasLocalPingOverride: boolean;
+  savingPingConfig: boolean;
   updatePingConfig: (next: OrbitPingConfig) => void;
   resetLocalPingConfig: () => void;
+  savePingConfigToServer: () => Promise<void>;
   pingBundles: Record<string, NodePingBundle>;
   appearance: Appearance;
   resolvedTheme: "light" | "dark";
@@ -121,6 +126,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [liveReady, setLiveReady] = useState(Boolean(initialCachedLive));
   const [mockActive, setMockActive] = useState(isMockMode());
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [savingPingConfig, setSavingPingConfig] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [publicInfo, setPublicInfo] = useState<PublicInfo | null>(null);
   const [rawNodes, setRawNodes] = useState<NodeData[]>([]);
@@ -174,6 +181,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     saveLocalPingConfig(null);
   }, []);
 
+  const savePingConfigToServer = useCallback(async () => {
+    setSavingPingConfig(true);
+    try {
+      const nextThemeSettings = {
+        ...(publicInfo?.theme_settings ?? {}),
+        pingWindowHours: String(pingConfig.windowHours),
+        pingMetricMode: pingConfig.metricMode,
+        pingRulesJson: JSON.stringify(pingConfig),
+      };
+      await saveThemeSettingsToServer("orbit", nextThemeSettings);
+      setPublicInfo((prev) =>
+        prev
+          ? { ...prev, theme_settings: nextThemeSettings }
+          : prev
+      );
+      setLocalPingConfig(null);
+      saveLocalPingConfig(null);
+    } finally {
+      setSavingPingConfig(false);
+    }
+  }, [publicInfo, pingConfig]);
+
   const resolvedTheme: "light" | "dark" =
     appearance === "system" ? (systemDark ? "dark" : "light") : appearance;
 
@@ -195,14 +224,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const seq = ++refreshSeqRef.current;
     try {
       setError(null);
-      const [pub, nodesData, defs, snapshot] = await Promise.all([
+      const [pub, nodesData, defs, snapshot, me] = await Promise.all([
         fetchPublicInfo(),
         fetchNodes(),
         fetchMetricDefinitions().catch(() => [] as MetricDefinition[]),
         tryFetchLatestStatusSnapshot(),
+        fetchMe(),
       ]);
       if (seq !== refreshSeqRef.current) return;
 
+      setIsAdmin(Boolean(me?.logged_in));
       setPublicInfo(pub);
       setRawNodes(nodesData);
       if (defs.length) {
@@ -231,6 +262,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (import.meta.env.DEV) {
         enableMockMode();
         setMockActive(true);
+        setIsAdmin(true);
         setError(null);
         const [pub, nodesData, defs] = await Promise.all([
           fetchPublicInfo(),
@@ -427,6 +459,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     loading,
     liveReady,
     mockActive,
+    isAdmin,
     error,
     sitename: publicInfo?.sitename || "Komari Orbit",
     publicInfo,
@@ -437,8 +470,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     loadRetentionHours,
     pingConfig,
     hasLocalPingOverride: Boolean(localPingConfig),
+    savingPingConfig,
     updatePingConfig,
     resetLocalPingConfig,
+    savePingConfigToServer,
     pingBundles,
     appearance,
     resolvedTheme,

@@ -203,16 +203,6 @@ export interface PingThresholds {
   lossWarn: number;
 }
 
-export interface PingRule {
-  id: string;
-  label: string;
-  /** Pipe-separated keywords or /regex/ */
-  match: string;
-  color: string;
-  /** Optional city/country name or "lat,lon" for globe ping arc destination */
-  targetGeo?: string;
-}
-
 export interface NodePingSlotOverride {
   /** Match by task id or exact task name */
   taskId?: number;
@@ -237,7 +227,6 @@ export interface OrbitPingConfig {
   windowHours: number;
   metricMode: PingMetricMode;
   thresholds: PingThresholds;
-  rules: PingRule[];
   /** Keyed by node uuid or exact node name */
   nodes: Record<string, NodePingOverride>;
 }

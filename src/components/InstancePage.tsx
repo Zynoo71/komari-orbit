@@ -46,7 +46,7 @@ export function InstancePage({
   uuid: string;
   onOpenPingConfig: (nodeUuid: string) => void;
 }) {
-  const { nodes, pingBundles, goHome, resolvedTheme } = useApp();
+  const { nodes, pingBundles, isAdmin, goHome, resolvedTheme } = useApp();
   const node = nodes.find((n) => n.uuid === uuid);
   const bundle = pingBundles[uuid];
 
@@ -198,14 +198,16 @@ export function InstancePage({
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenPingConfig(node.uuid)}
-            className="orbit-btn px-3 py-1.5 text-xs"
-          >
-            <SlidersHorizontal className="size-3.5 text-[var(--accent)]" />
-            定制该机 Ping
-          </button>
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={() => onOpenPingConfig(node.uuid)}
+              className="orbit-btn px-3 py-1.5 text-xs"
+            >
+              <SlidersHorizontal className="size-3.5 text-[var(--accent)]" />
+              定制该机 Ping
+            </button>
+          ) : null}
         </div>
       </div>
 
