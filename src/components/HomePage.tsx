@@ -138,11 +138,7 @@ export function HomePage({
 
   return (
     <div className="space-y-5">
-      {settings.showGlobe ? (
-        <OrbitGlobe onOpenPingConfig={onOpenPingConfig} />
-      ) : (
-        <StatsBar />
-      )}
+      {settings.showGlobe ? <OrbitGlobe /> : <StatsBar />}
 
       <Toolbar
         groups={groups}
