@@ -41,6 +41,51 @@ function getBarColorClass(percent: number): string {
   return "bg-ok";
 }
 
+function PresenceDot({
+  presence,
+  size = "md",
+}: {
+  presence: DisplayNode["presence"];
+  size?: "sm" | "md";
+}) {
+  const isSyncing = presence === "syncing";
+  const isOnline = presence === "online";
+
+  if (size === "sm") {
+    return (
+      <span className="relative flex size-4 shrink-0 items-center justify-center rounded-full bg-[var(--well)]">
+        {isSyncing ? (
+          <span className="animate-sync-dot size-2 rounded-full bg-info" />
+        ) : (
+          <span
+            className={cn("size-2 rounded-full", isOnline ? "bg-ok" : "bg-bad")}
+          />
+        )}
+      </span>
+    );
+  }
+
+  return (
+    <span className="relative flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--well)]">
+      {isSyncing ? (
+        <span className="animate-sync-dot size-2.5 rounded-full bg-info" />
+      ) : (
+        <>
+          <span
+            className={cn(
+              "size-2.5 rounded-full",
+              isOnline ? "bg-ok" : "bg-bad"
+            )}
+          />
+          {isOnline ? (
+            <span className="absolute inset-0 rounded-full bg-ok/20" />
+          ) : null}
+        </>
+      )}
+    </span>
+  );
+}
+
 function MetricRow({
   label,
   percent,
@@ -90,6 +135,47 @@ function MetricRow({
   );
 }
 
+function CompactMetric({
+  label,
+  percent,
+  title,
+  highlight = false,
+}: {
+  label: string;
+  percent: number;
+  title: string;
+  highlight?: boolean;
+}) {
+  const p = clampPercent(percent);
+  const valueColor = highlight
+    ? p >= 90
+      ? "text-bad"
+      : p >= 70
+        ? "text-warn"
+        : "text-ok"
+    : "text-fg";
+
+  return (
+    <div className="min-w-0" title={title}>
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="text-[11px] text-fg-muted">{label}</span>
+        <span className={cn("text-[12px] font-semibold tabular-nums", valueColor)}>
+          {p.toFixed(0)}%
+        </span>
+      </div>
+      <div className="mt-1 h-[4px] w-full overflow-hidden rounded-full bg-[var(--track)]">
+        <div
+          className={cn(
+            "h-full rounded-full transition-all duration-300",
+            getBarColorClass(p)
+          )}
+          style={{ width: `${p > 0 ? Math.max(3, p) : 0}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function PingBarStrip({
   slot,
   kind,
@@ -102,7 +188,6 @@ function PingBarStrip({
   return (
     <div className="grid grid-cols-18 gap-[2.5px]">
       {slot.bars.map((bar) => {
-        // For loss column, color purely by packet loss health so 0% loss always shows crisp emerald
         let level = bar.level;
         if (kind === "loss" && bar.loss !== null) {
           level =
@@ -141,7 +226,6 @@ function PingDualWells({
   slots: ResolvedPingSlot[];
   loading: boolean;
 }) {
-  // Single slot -> exact iconic tall-bar twin wells (Latency | Loss)
   if (slots.length === 1) {
     const s = slots[0];
     return (
@@ -171,7 +255,6 @@ function PingDualWells({
     );
   }
 
-  // 2 to 3 slots -> refined twin wells (Latency column | Loss column), matching the same visual weight
   if (slots.length > 1) {
     return (
       <div className="mt-3 grid grid-cols-2 gap-2.5">
@@ -231,7 +314,6 @@ function PingDualWells({
     );
   }
 
-  // Empty / loading state
   return (
     <div className="mt-3 grid grid-cols-2 gap-2.5">
       {["延迟", "丢包"].map((title) => (
@@ -253,19 +335,7 @@ function PingDualWells({
   );
 }
 
-export function NodeCard({
-  node,
-  onOpenPingConfig,
-}: {
-  node: DisplayNode;
-  onOpenPingConfig: (nodeUuid: string) => void;
-}) {
-  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
-
-  const bundle = pingBundles[node.uuid];
-  const slots = bundle?.slots ?? [];
-  const isFocused = focusedNodeUuid === node.uuid;
-
+function useNodeViewMetrics(node: DisplayNode) {
   const memPct = safeDiv(node.ram, node.mem_total);
   const diskPct = safeDiv(node.disk, node.disk_total);
   const trafficUsed = getTrafficUsed(
@@ -308,8 +378,37 @@ export function NodeCard({
               : `${daysLeft} 天`
         : "-";
 
-  const isSyncing = node.presence === "syncing";
-  const isOffline = node.presence === "offline";
+  return {
+    memPct,
+    diskPct,
+    trafficUsed,
+    trafficPct,
+    limited,
+    paid,
+    daysLeft,
+    remValue,
+    priceLabel,
+    nodeCurrency,
+    uptimeBadge,
+    remainingDaysText,
+    isSyncing: node.presence === "syncing",
+    isOffline: node.presence === "offline",
+  };
+}
+
+/** 1. Standard Card (3-column generous layout) */
+export function NodeCard({
+  node,
+  onOpenPingConfig,
+}: {
+  node: DisplayNode;
+  onOpenPingConfig: (nodeUuid: string) => void;
+}) {
+  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+  const bundle = pingBundles[node.uuid];
+  const slots = bundle?.slots ?? [];
+  const isFocused = focusedNodeUuid === node.uuid;
+  const m = useNodeViewMetrics(node);
 
   return (
     <article
@@ -329,34 +428,15 @@ export function NodeCard({
       className={cn(
         "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl p-4 sm:p-[18px]",
         isFocused && "orbit-glass-focused",
-        isOffline && "opacity-75"
+        m.isOffline && "opacity-75"
       )}
     >
-      {/* Row 1: Presence Glow Dot + Crisp Title + OS Icon & Flag */}
       <header className="flex items-center justify-between gap-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="relative flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--well)]">
-            {isSyncing ? (
-              <span className="animate-sync-dot size-2.5 rounded-full bg-info" />
-            ) : (
-              <>
-                <span
-                  className={cn(
-                    "size-2.5 rounded-full",
-                    node.online ? "bg-ok" : "bg-bad"
-                  )}
-                />
-                {node.online ? (
-                  <span className="absolute inset-0 rounded-full bg-ok/20" />
-                ) : null}
-              </>
-            )}
-          </span>
-
+          <PresenceDot presence={node.presence} />
           <h3 className="truncate text-[15px] font-semibold tracking-tight text-fg transition-colors group-hover:text-[var(--accent)]">
             {node.name}
           </h3>
-
           {node.message?.trim() ? (
             <span title={node.message.trim()} className="shrink-0 text-warn">
               <AlertTriangle className="size-3.5" />
@@ -383,65 +463,62 @@ export function NodeCard({
         </div>
       </header>
 
-      {/* Row 2: Symmetric Pill Strip (Uptime left | Billing right) */}
       <div className="mt-2.5 flex items-center justify-between gap-2">
         <span
           className={cn(
             "orbit-pill tabular-nums",
-            isSyncing && "text-info",
-            isOffline && "text-bad"
+            m.isSyncing && "text-info",
+            m.isOffline && "text-bad"
           )}
         >
-          {uptimeBadge}
+          {m.uptimeBadge}
         </span>
 
-        {priceLabel ? (
-          <span className="orbit-pill tabular-nums">{priceLabel}</span>
+        {m.priceLabel ? (
+          <span className="orbit-pill tabular-nums">{m.priceLabel}</span>
         ) : null}
       </div>
 
-      {/* Row 3: Borderless 2x2 Metrics Grid (CPU / RAM / Disk / Traffic) */}
       <div className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3.5">
         <MetricRow
           label="CPU"
-          percent={isOffline ? 0 : node.cpu}
+          percent={m.isOffline ? 0 : node.cpu}
           sub={`${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
         />
         <MetricRow
           label="内存"
-          percent={isOffline ? 0 : memPct}
+          percent={m.isOffline ? 0 : m.memPct}
           sub={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
         />
         <MetricRow
           label="硬盘"
-          percent={diskPct}
+          percent={m.diskPct}
           sub={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
         />
         <MetricRow
           label="流量"
-          percent={limited ? trafficPct : 0}
-          highlightValue={limited}
+          percent={m.limited ? m.trafficPct : 0}
+          highlightValue={m.limited}
           sub={
-            limited
-              ? `${formatBytes(trafficUsed)} / ${formatBytes(node.traffic_limit)}`
+            m.limited
+              ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
               : `${formatBytes(node.net_total_up + node.net_total_down)} 累计`
           }
         />
       </div>
 
-      {/* Row 4: 3 Borderless Recessed Wells (Speed | Total Traffic | Expiry & Remaining Value) */}
       <div className="mt-4 grid grid-cols-3 gap-2">
         <div className="orbit-well flex flex-col justify-center gap-1 rounded-xl px-2.5 py-2 text-[11.5px] tabular-nums">
           <div className="flex items-center gap-1 truncate text-ok">
             <ChevronUp className="size-3.5 shrink-0" />
             <span className="truncate">
-              {isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
+              {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
             </span>
           </div>
           <div className="flex items-center gap-1 truncate text-info">
             <ChevronDown className="size-3.5 shrink-0" />
             <span className="truncate">
-              {isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
+              {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
             </span>
           </div>
         </div>
@@ -463,24 +540,385 @@ export function NodeCard({
             <span
               className={cn(
                 "truncate",
-                daysLeft !== null && daysLeft !== Infinity && daysLeft <= 7 && "text-bad",
-                daysLeft !== null && daysLeft !== Infinity && daysLeft > 7 && daysLeft <= 30 && "text-warn"
+                m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft <= 7 && "text-bad",
+                m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft > 7 && m.daysLeft <= 30 && "text-warn"
               )}
             >
-              {remainingDaysText}
+              {m.remainingDaysText}
             </span>
           </div>
           <div className="flex items-center gap-1.5 truncate">
             <Coins className="size-3 shrink-0 opacity-75" />
             <span className="truncate">
-              {paid ? formatMoney(remValue, nodeCurrency) : "-"}
+              {m.paid ? formatMoney(m.remValue, m.nodeCurrency) : "-"}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Row 5: Iconic Twin Wells for Ping Latency & Packet Loss (1 to 3 configurable slots) */}
       <PingDualWells slots={slots} loading={Boolean(bundle?.loading)} />
     </article>
+  );
+}
+
+/** 2. Compact Card (4-column dense grid, ~35% shorter height) */
+export function CompactNodeCard({
+  node,
+  onOpenPingConfig,
+}: {
+  node: DisplayNode;
+  onOpenPingConfig: (nodeUuid: string) => void;
+}) {
+  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+  const bundle = pingBundles[node.uuid];
+  const slots = bundle?.slots ?? [];
+  const isFocused = focusedNodeUuid === node.uuid;
+  const m = useNodeViewMetrics(node);
+
+  return (
+    <article
+      role="link"
+      tabIndex={0}
+      onClick={() => goInstance(node.uuid)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          goInstance(node.uuid);
+        }
+      }}
+      onMouseEnter={() => setFocusedNodeUuid(node.uuid)}
+      onMouseLeave={() => {
+        if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
+      }}
+      className={cn(
+        "orbit-glass orbit-glass-interactive group relative flex cursor-pointer flex-col rounded-2xl p-3.5",
+        isFocused && "orbit-glass-focused",
+        m.isOffline && "opacity-75"
+      )}
+    >
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <PresenceDot presence={node.presence} size="sm" />
+          <h3 className="truncate text-[13.5px] font-semibold tracking-tight text-fg transition-colors group-hover:text-[var(--accent)]">
+            {node.name}
+          </h3>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenPingConfig(node.uuid);
+            }}
+            className="flex size-5 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-all hover:bg-[var(--well)] hover:text-fg focus:opacity-100 group-hover:opacity-100"
+            title="配置 Ping"
+            aria-label={`配置 ${node.name} 的 Ping 检测`}
+          >
+            <SlidersHorizontal className="size-3" />
+          </button>
+          <OsIcon os={node.os} className="size-3.5" />
+          <FlagBadge region={node.region} className="h-3 w-4.5" />
+        </div>
+      </header>
+
+      <div className="mt-3 grid grid-cols-2 gap-x-3.5 gap-y-2.5">
+        <CompactMetric
+          label="CPU"
+          percent={m.isOffline ? 0 : node.cpu}
+          title={`负载 ${node.load.toFixed(2)}, ${node.load5.toFixed(2)}, ${node.load15.toFixed(2)}`}
+        />
+        <CompactMetric
+          label="内存"
+          percent={m.isOffline ? 0 : m.memPct}
+          title={`${formatBytes(node.ram)} / ${formatBytes(node.mem_total)}`}
+        />
+        <CompactMetric
+          label="硬盘"
+          percent={m.diskPct}
+          title={`${formatBytes(node.disk)} / ${formatBytes(node.disk_total)}`}
+        />
+        <CompactMetric
+          label="流量"
+          percent={m.limited ? m.trafficPct : 0}
+          highlight={m.limited}
+          title={
+            m.limited
+              ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
+              : `累计 ${formatBytes(node.net_total_up + node.net_total_down)}`
+          }
+        />
+      </div>
+
+      {/* Compact Speed + Expiry Row */}
+      <div className="orbit-well mt-3 flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[11px] tabular-nums">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex items-center gap-0.5 text-ok">
+            <ChevronUp className="size-3" />
+            {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
+          </span>
+          <span className="inline-flex items-center gap-0.5 text-info">
+            <ChevronDown className="size-3" />
+            {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
+          </span>
+        </div>
+        <span className="shrink-0 text-fg-muted">
+          {m.remainingDaysText !== "-" ? m.remainingDaysText : m.uptimeBadge}
+        </span>
+      </div>
+
+      {/* Compact Ping Strip (up to 3 rows) */}
+      <div className="orbit-well mt-2 space-y-1 rounded-xl px-2.5 py-2">
+        {slots.length > 0 ? (
+          slots.map((s) => (
+            <div
+              key={s.taskId}
+              className="flex items-center justify-between gap-2 text-[11px] leading-tight tabular-nums"
+              title={`${s.taskName} → ${s.targetLabel}`}
+            >
+              <span className="flex min-w-0 items-center gap-1.5 text-fg-muted">
+                <i
+                  className="size-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: s.color }}
+                />
+                <span className="truncate">{s.label}</span>
+              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className={cn("font-semibold", `health-text-${s.healthLevel}`)}>
+                  {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
+                </span>
+                <span className="w-9 text-right text-[10.5px] text-fg-subtle">
+                  {s.lossPercent.toFixed(1)}%
+                </span>
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="text-center text-[11px] text-fg-subtle">
+            {bundle?.loading ? "读取延迟..." : "无 Ping 任务"}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** 3. List View (high-density scannable table inside a unified glass container) */
+export function NodeListView({
+  nodes,
+  onOpenPingConfig,
+}: {
+  nodes: DisplayNode[];
+  onOpenPingConfig: (nodeUuid: string) => void;
+}) {
+  return (
+    <div className="orbit-glass overflow-hidden rounded-2xl">
+      {/* Desktop Table Header */}
+      <div className="hidden grid-cols-[minmax(190px,1.5fr)_minmax(180px,1.25fr)_minmax(135px,0.9fr)_minmax(115px,0.8fr)_minmax(240px,1.7fr)_minmax(85px,0.6fr)] items-center gap-4 border-b border-[var(--border)] px-5 py-2.5 text-[11px] font-medium text-fg-subtle lg:grid">
+        <span>节点</span>
+        <span>CPU / 内存 / 硬盘</span>
+        <span>实时速率</span>
+        <span>流量</span>
+        <span>延迟与丢包（≤3 条）</span>
+        <span className="text-right">到期 / 操作</span>
+      </div>
+
+      <div className="divide-y divide-[var(--border)]">
+        {nodes.map((node) => (
+          <NodeListRow
+            key={node.uuid}
+            node={node}
+            onOpenPingConfig={onOpenPingConfig}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MiniInlineBar({
+  label,
+  percent,
+}: {
+  label: string;
+  percent: number;
+}) {
+  const p = clampPercent(percent);
+  return (
+    <div className="flex items-center gap-1.5 text-[11px] tabular-nums">
+      <span className="w-6 shrink-0 text-fg-subtle">{label}</span>
+      <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-[var(--track)]">
+        <div
+          className={cn("h-full rounded-full", getBarColorClass(p))}
+          style={{ width: `${p > 0 ? Math.max(4, p) : 0}%` }}
+        />
+      </div>
+      <span className="w-8 shrink-0 text-right font-medium text-fg">
+        {p.toFixed(0)}%
+      </span>
+    </div>
+  );
+}
+
+function NodeListRow({
+  node,
+  onOpenPingConfig,
+}: {
+  node: DisplayNode;
+  onOpenPingConfig: (nodeUuid: string) => void;
+}) {
+  const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
+  const bundle = pingBundles[node.uuid];
+  const slots = bundle?.slots ?? [];
+  const isFocused = focusedNodeUuid === node.uuid;
+  const m = useNodeViewMetrics(node);
+
+  return (
+    <div
+      role="link"
+      tabIndex={0}
+      onClick={() => goInstance(node.uuid)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          goInstance(node.uuid);
+        }
+      }}
+      onMouseEnter={() => setFocusedNodeUuid(node.uuid)}
+      onMouseLeave={() => {
+        if (focusedNodeUuid === node.uuid) setFocusedNodeUuid(null);
+      }}
+      className={cn(
+        "group grid cursor-pointer grid-cols-1 items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--well)] sm:px-5 lg:grid-cols-[minmax(190px,1.5fr)_minmax(180px,1.25fr)_minmax(135px,0.9fr)_minmax(115px,0.8fr)_minmax(240px,1.7fr)_minmax(85px,0.6fr)] lg:gap-4",
+        isFocused && "bg-[var(--well)]",
+        m.isOffline && "opacity-70"
+      )}
+    >
+      {/* Col 1: Identity */}
+      <div className="flex min-w-0 items-center gap-2.5">
+        <PresenceDot presence={node.presence} size="sm" />
+        <FlagBadge region={node.region} className="h-3.5 w-5" />
+        <OsIcon os={node.os} className="size-3.5 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13.5px] font-semibold text-fg transition-colors group-hover:text-[var(--accent)]">
+            {node.name}
+          </div>
+          <div className="truncate text-[11px] text-fg-subtle tabular-nums">
+            {m.uptimeBadge}
+            {m.priceLabel ? ` · ${m.priceLabel}` : ""}
+          </div>
+        </div>
+      </div>
+
+      {/* Col 2: CPU / RAM / Disk */}
+      <div className="grid grid-cols-3 gap-2 lg:grid-cols-1 lg:gap-1">
+        <MiniInlineBar label="CPU" percent={m.isOffline ? 0 : node.cpu} />
+        <MiniInlineBar label="内存" percent={m.isOffline ? 0 : m.memPct} />
+        <MiniInlineBar label="硬盘" percent={m.diskPct} />
+      </div>
+
+      {/* Col 3: Realtime Speed */}
+      <div className="flex items-center gap-3 text-[11.5px] tabular-nums lg:flex-col lg:items-start lg:gap-0.5">
+        <span className="inline-flex items-center gap-0.5 text-ok">
+          <ChevronUp className="size-3" />
+          {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_out)}
+        </span>
+        <span className="inline-flex items-center gap-0.5 text-info">
+          <ChevronDown className="size-3" />
+          {m.isOffline ? "0 B/s" : formatBytesPerSecond(node.net_in)}
+        </span>
+      </div>
+
+      {/* Col 4: Traffic */}
+      <div className="min-w-0 text-[11.5px] tabular-nums">
+        {m.limited ? (
+          <>
+            <div className="flex items-center justify-between gap-1">
+              <span className="truncate text-fg-muted">
+                {formatBytes(m.trafficUsed)}
+              </span>
+              <span
+                className={cn(
+                  "font-semibold",
+                  m.trafficPct >= 90
+                    ? "text-bad"
+                    : m.trafficPct >= 70
+                      ? "text-warn"
+                      : "text-ok"
+                )}
+              >
+                {m.trafficPct.toFixed(0)}%
+              </span>
+            </div>
+            <div className="mt-1 h-[4px] w-full overflow-hidden rounded-full bg-[var(--track)]">
+              <div
+                className={cn("h-full rounded-full", getBarColorClass(m.trafficPct))}
+                style={{ width: `${Math.max(3, m.trafficPct)}%` }}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="text-fg-muted">
+            ↑{formatBytes(node.net_total_up)}
+            <div className="text-[10.5px] text-fg-subtle">
+              ↓{formatBytes(node.net_total_down)}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Col 5: Up to 3 Ping Slots */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {slots.length > 0 ? (
+          slots.map((s) => (
+            <span
+              key={s.taskId}
+              title={`${s.taskName} → ${s.targetLabel} · 丢包 ${s.lossPercent.toFixed(1)}%`}
+              className="orbit-well inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] tabular-nums"
+            >
+              <i
+                className="size-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: s.color }}
+              />
+              <span className="text-fg-muted">{s.label}</span>
+              <span className={cn("font-semibold", `health-text-${s.healthLevel}`)}>
+                {s.latencyMs !== null ? `${Math.round(s.latencyMs)}ms` : "-"}
+              </span>
+              <span className="text-[10px] text-fg-subtle">
+                {s.lossPercent.toFixed(1)}%
+              </span>
+            </span>
+          ))
+        ) : (
+          <span className="text-[11px] text-fg-subtle">-</span>
+        )}
+      </div>
+
+      {/* Col 6: Expiry + Ping Config */}
+      <div className="flex items-center justify-between gap-2 lg:justify-end">
+        <span
+          className={cn(
+            "text-[11.5px] tabular-nums text-fg-muted",
+            m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft <= 7 && "text-bad",
+            m.daysLeft !== null && m.daysLeft !== Infinity && m.daysLeft > 7 && m.daysLeft <= 30 && "text-warn"
+          )}
+        >
+          {m.remainingDaysText}
+        </span>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenPingConfig(node.uuid);
+          }}
+          className="flex size-6 items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-[var(--surface-hover)] hover:text-fg"
+          title="配置该机 Ping 检测"
+          aria-label={`配置 ${node.name} 的 Ping 检测`}
+        >
+          <SlidersHorizontal className="size-3.5" />
+        </button>
+      </div>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 export type Appearance = "light" | "dark" | "system";
+export type CardLayout = "standard" | "compact" | "list";
 
 export const ASSET_CURRENCIES = [
   "CNY",
@@ -23,6 +24,7 @@ export type NodePresence = "syncing" | "online" | "offline";
 
 export interface RawThemeSettings {
   defaultAppearance?: Appearance;
+  defaultCardLayout?: CardLayout;
   enableBlur?: boolean;
   backgroundImage?: string;
   assetCurrency?: AssetCurrency;
@@ -38,6 +40,7 @@ export interface RawThemeSettings {
 
 export interface ResolvedThemeSettings {
   defaultAppearance: Appearance;
+  defaultCardLayout: CardLayout;
   enableBlur: boolean;
   backgroundImage: string;
   assetCurrency: AssetCurrency;

@@ -36,6 +36,20 @@
         }
       },
       {
+        "key": "defaultCardLayout",
+        "name": {
+          "zh-CN": "默认卡片排布尺寸",
+          "en": "Default Card Layout"
+        },
+        "type": "select",
+        "options": "standard,compact,list",
+        "default": "standard",
+        "help": {
+          "zh-CN": "standard 标准大卡（3列）；compact 紧凑小卡（4列）；list 极简列表。",
+          "en": "standard (3-col), compact (4-col), or list."
+        }
+      },
+      {
         "key": "enableBlur",
         "name": {
           "zh-CN": "启用磨砂玻璃效果",

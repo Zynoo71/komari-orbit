@@ -1,15 +1,18 @@
 import {
   ASSET_CURRENCIES,
   type AssetCurrency,
+  type CardLayout,
   type PingMetricMode,
   type RawThemeSettings,
   type ResolvedThemeSettings,
 } from "@/types/komari";
 
 export const APPEARANCE_STORAGE_KEY = "komari-orbit-appearance";
+export const CARD_LAYOUT_STORAGE_KEY = "komari-orbit-card-layout";
 
 const DEFAULT_SETTINGS: ResolvedThemeSettings = {
   defaultAppearance: "dark",
+  defaultCardLayout: "standard",
   enableBlur: true,
   backgroundImage: "",
   assetCurrency: "CNY",
@@ -48,6 +51,11 @@ function parseCurrency(v: unknown, fallback: AssetCurrency): AssetCurrency {
   return fallback;
 }
 
+function parseCardLayout(v: unknown, fallback: CardLayout): CardLayout {
+  if (v === "standard" || v === "compact" || v === "list") return v;
+  return fallback;
+}
+
 export function mergeThemeSettings(raw?: RawThemeSettings | null): ResolvedThemeSettings {
   if (!raw) return { ...DEFAULT_SETTINGS };
   const appearance =
@@ -59,6 +67,10 @@ export function mergeThemeSettings(raw?: RawThemeSettings | null): ResolvedTheme
 
   return {
     defaultAppearance: appearance,
+    defaultCardLayout: parseCardLayout(
+      raw.defaultCardLayout,
+      DEFAULT_SETTINGS.defaultCardLayout
+    ),
     enableBlur: parseBool(raw.enableBlur, DEFAULT_SETTINGS.enableBlur),
     backgroundImage:
       typeof raw.backgroundImage === "string" ? raw.backgroundImage.trim() : "",
