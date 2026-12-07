@@ -141,6 +141,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [rawPingMap, setRawPingMap] = useState<Record<string, RawPingCacheItem>>({});
   const [pingLoadingSet, setPingLoadingSet] = useState<Set<string>>(() => new Set());
   const inFlightPingRef = useRef<Set<string>>(new Set());
+  const refreshSeqRef = useRef(0);
 
   const settings = useMemo(
     () => mergeThemeSettings(publicInfo?.theme_settings),
@@ -189,6 +190,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     try {
       setError(null);
       const [pub, nodesData, defs, snapshot] = await Promise.all([
@@ -197,6 +199,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         fetchMetricDefinitions().catch(() => [] as MetricDefinition[]),
         tryFetchLatestStatusSnapshot(),
       ]);
+      if (seq !== refreshSeqRef.current) return;
 
       setPublicInfo(pub);
       setRawNodes(nodesData);
@@ -220,15 +223,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
       setAppearanceState(nextAppearance);
     } catch (err) {
+      if (seq !== refreshSeqRef.current) return;
       // In local Vite dev mode without a Komari proxy target, fall back smoothly to demo mock data
-      if (import.meta.env.DEV && !isMockMode()) {
+      // (also handles React StrictMode double-invoke where an earlier attempt already flipped mockMode)
+      if (import.meta.env.DEV) {
         enableMockMode();
         setMockActive(true);
+        setError(null);
         const [pub, nodesData, defs] = await Promise.all([
           fetchPublicInfo(),
           fetchNodes(),
           fetchMetricDefinitions(),
         ]);
+        if (seq !== refreshSeqRef.current) return;
         setPublicInfo(pub);
         setRawNodes(nodesData);
         setPingRetentionHours(calcRetentionHours(defs, ["ping.latency_ms"]));
@@ -238,7 +245,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setError(err instanceof Error ? err.message : "加载节点数据失败");
       }
     } finally {
-      setLoading(false);
+      if (seq === refreshSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [applyLiveFrame]);
 
