@@ -130,7 +130,6 @@ export function parsePingConfigJson(
             match: r.match.trim(),
             color: r.color || SLOT_PALETTE[idx % SLOT_PALETTE.length],
             targetGeo: r.targetGeo?.trim() || undefined,
-            targetNodeUuid: r.targetNodeUuid?.trim() || undefined,
           }))
       : fallback.rules;
 
@@ -290,9 +289,17 @@ export function selectPingTasksForNode(
     const plans: MatchedTaskPlan[] = [];
     for (let i = 0; i < override.slots.length && plans.length < MAX_NODE_PING_SLOTS; i++) {
       const slot = override.slots[i];
+      const slotNameLower = slot.taskName?.trim().toLowerCase() ?? "";
       const task =
         (slot.taskId !== undefined ? byId.get(slot.taskId) : undefined) ??
-        (slot.taskName ? byName.get(slot.taskName.trim()) : undefined);
+        (slot.taskName ? byName.get(slot.taskName.trim()) : undefined) ??
+        (slotNameLower
+          ? availableTasks.find(
+              (t) =>
+                !used.has(t.id) &&
+                t.name.toLowerCase().includes(slotNameLower)
+            )
+          : undefined);
       if (!task || used.has(task.id)) continue;
       used.add(task.id);
       const matchedRule = config.rules.find((r) => matchRule(r, task.name));
@@ -305,10 +312,9 @@ export function selectPingTasksForNode(
           SLOT_PALETTE[plans.length % SLOT_PALETTE.length],
         targetGeo: slot.targetGeo?.trim() || matchedRule?.targetGeo,
         targetNodeUuid:
-          slot.targetNodeUuid?.trim() ||
-          (matchedRule?.targetNodeUuid && matchedRule.targetNodeUuid !== nodeUuid
-            ? matchedRule.targetNodeUuid
-            : undefined),
+          slot.targetNodeUuid?.trim() && slot.targetNodeUuid.trim() !== nodeUuid
+            ? slot.targetNodeUuid.trim()
+            : undefined,
       });
     }
     return plans;
@@ -327,10 +333,6 @@ export function selectPingTasksForNode(
       label: rule.label || shortenTaskName(task.name),
       color: rule.color || SLOT_PALETTE[plans.length % SLOT_PALETTE.length],
       targetGeo: rule.targetGeo,
-      targetNodeUuid:
-        rule.targetNodeUuid && rule.targetNodeUuid !== nodeUuid
-          ? rule.targetNodeUuid
-          : undefined,
     });
   }
 
