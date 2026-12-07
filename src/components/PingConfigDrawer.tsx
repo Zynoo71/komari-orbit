@@ -14,14 +14,43 @@ import {
   MAX_NODE_PING_SLOTS,
   SLOT_PALETTE,
   selectPingTasksForNode,
+  shortenTaskName,
 } from "@/lib/ping-config";
 import { getRegionEmoji } from "@/lib/region";
 import type {
+  DisplayNode,
   NodePingSlotOverride,
   OrbitPingConfig,
   PingMetricMode,
   PingRule,
 } from "@/types/komari";
+
+function guessPeerNode(
+  taskName: string | undefined,
+  candidates: DisplayNode[]
+): DisplayNode | undefined {
+  if (!taskName?.trim() || !candidates.length) return undefined;
+  const lower = taskName.trim().toLowerCase();
+  // 1. Direct substring containment (case-insensitive)
+  const exact = candidates.find(
+    (n) => lower.includes(n.name.trim().toLowerCase()) || n.name.trim().toLowerCase().includes(lower)
+  );
+  if (exact) return exact;
+
+  // 2. Token overlap score (e.g. "YunYoo Fra 9929" vs "YunYoo FRA 9929")
+  const tokens = lower.split(/[\s\-_→↗]+/).filter((t) => t.length >= 2);
+  let best: DisplayNode | undefined;
+  let bestScore = 0;
+  for (const c of candidates) {
+    const cTokens = c.name.toLowerCase().split(/[\s\-_]+/).filter((t) => t.length >= 2);
+    const hits = tokens.filter((t) => cTokens.some((ct) => ct.includes(t) || t.includes(ct))).length;
+    if (hits > bestScore) {
+      bestScore = hits;
+      best = c;
+    }
+  }
+  return bestScore > 0 ? best : undefined;
+}
 
 export function PingConfigDrawer({
   open,
@@ -129,13 +158,15 @@ export function PingConfigDrawer({
     }
     if (effectiveSlots.length >= MAX_NODE_PING_SLOTS) return;
     const color = SLOT_PALETTE[effectiveSlots.length % SLOT_PALETTE.length];
+    const guessedPeer = guessPeerNode(taskName, peerNodes);
     setNodeSlots([
       ...effectiveSlots,
       {
         taskId,
         taskName,
-        label: taskName.slice(0, 8),
+        label: shortenTaskName(taskName),
         color,
+        ...(guessedPeer ? { targetNodeUuid: guessedPeer.uuid } : {}),
       },
     ]);
   };
@@ -199,15 +230,27 @@ export function PingConfigDrawer({
     });
   };
 
-  const addRule = () => {
+  const addRule = (kind: "city" | "host") => {
     patchConfig((draft) => {
-      draft.rules.push({
-        id: `rule-${Date.now()}`,
-        label: "新线路",
-        match: "关键词1|关键词2",
-        color: SLOT_PALETTE[draft.rules.length % SLOT_PALETTE.length],
-        targetGeo: "上海",
-      });
+      const color = SLOT_PALETTE[draft.rules.length % SLOT_PALETTE.length];
+      if (kind === "host" && nodes.length > 0) {
+        const firstHost = nodes[0];
+        draft.rules.push({
+          id: `rule-${Date.now()}`,
+          label: shortenTaskName(firstHost.name),
+          match: firstHost.name,
+          color,
+          targetNodeUuid: firstHost.uuid,
+        });
+      } else {
+        draft.rules.push({
+          id: `rule-${Date.now()}`,
+          label: "新线路",
+          match: "关键词1|关键词2",
+          color,
+          targetGeo: "上海",
+        });
+      }
       return draft;
     });
   };
@@ -274,7 +317,7 @@ export function PingConfigDrawer({
             <button
               type="button"
               onClick={resetLocalPingConfig}
-              className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-bad"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-fg-muted hover:text-bad"
               title="清除本地调试配置，恢复后台默认值"
             >
               <RotateCcw className="size-3.5" />
@@ -296,7 +339,7 @@ export function PingConfigDrawer({
                   <select
                     value={selectedNode.uuid}
                     onChange={(e) => setSelectedUuid(e.target.value)}
-                    className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-fg focus:border-[var(--accent)] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-fg focus:border-[var(--accent)] focus:outline-none"
                   >
                     {nodes.map((n) => (
                       <option key={n.uuid} value={n.uuid}>
@@ -309,7 +352,7 @@ export function PingConfigDrawer({
                     <button
                       type="button"
                       onClick={clearNodeOverride}
-                      className="orbit-btn text-xs text-bad"
+                      className="orbit-btn shrink-0 whitespace-nowrap text-xs text-bad"
                     >
                       恢复自动
                     </button>
@@ -450,10 +493,12 @@ export function PingConfigDrawer({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const firstPeer = peerNodes[0];
-                                  if (!firstPeer) return;
+                                  const matched =
+                                    guessPeerNode(slot.taskName, peerNodes) ??
+                                    peerNodes[0];
+                                  if (!matched) return;
                                   updateSlotField(idx, {
-                                    targetNodeUuid: firstPeer.uuid,
+                                    targetNodeUuid: matched.uuid,
                                     targetGeo: undefined,
                                   });
                                 }}
@@ -638,65 +683,155 @@ export function PingConfigDrawer({
 
               {/* Global Matching Rules */}
               <div className="space-y-2.5 border-t border-[var(--border)] pt-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-medium text-fg-muted">
                       全局自动匹配规则（支持 `|` 关键词或 `/正则/`）
                     </div>
                     <div className="text-[11px] text-fg-subtle">
-                      未单独配置的机器会按以下优先级自动挑出最多 3 条任务
+                      未单独配置的机器会按以下优先级自动挑出最多 3 条任务，支持指向外部城市或探针主机
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={addRule}
-                    className="orbit-btn px-2.5 py-1 text-xs"
-                  >
-                    <Plus className="size-3.5" />
-                    添加规则
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => addRule("city")}
+                      className="orbit-btn px-2.5 py-1 text-xs"
+                    >
+                      <Plus className="size-3.5" />
+                      城市规则
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addRule("host")}
+                      disabled={nodes.length === 0}
+                      className="orbit-btn px-2.5 py-1 text-xs disabled:opacity-40"
+                    >
+                      <Plus className="size-3.5 text-info" />
+                      主机规则
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
-                  {pingConfig.rules.map((rule, idx) => (
-                    <div
-                      key={rule.id}
-                      className="orbit-subpanel grid grid-cols-[1fr_1.4fr_1fr_auto] items-center gap-2 rounded-xl p-2.5"
-                    >
-                      <input
-                        type="text"
-                        value={rule.label}
-                        onChange={(e) => updateRule(idx, { label: e.target.value })}
-                        placeholder="简称"
-                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        value={rule.match}
-                        onChange={(e) => updateRule(idx, { match: e.target.value })}
-                        placeholder="关键词|正则"
-                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-mono text-fg focus:border-[var(--accent)] focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        list="orbit-geo-presets"
-                        value={rule.targetGeo ?? ""}
-                        onChange={(e) =>
-                          updateRule(idx, { targetGeo: e.target.value })
-                        }
-                        placeholder="飞线城市"
-                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeRule(idx)}
-                        className="rounded-md p-1 text-fg-subtle hover:text-bad"
-                        title="删除规则"
+                  {pingConfig.rules.map((rule, idx) => {
+                    const isHostRule = Boolean(rule.targetNodeUuid);
+                    return (
+                      <div
+                        key={rule.id}
+                        className="orbit-subpanel space-y-2 rounded-xl p-2.5"
                       >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="grid grid-cols-[1fr_1.4fr_auto] items-center gap-2">
+                          <input
+                            type="text"
+                            value={rule.label}
+                            onChange={(e) => updateRule(idx, { label: e.target.value })}
+                            placeholder="显示简称"
+                            className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={rule.match}
+                            onChange={(e) => updateRule(idx, { match: e.target.value })}
+                            placeholder="匹配关键词|正则"
+                            className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeRule(idx)}
+                            className="rounded-md p-1 text-fg-subtle hover:text-bad"
+                            title="删除规则"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-[auto_1fr] items-center gap-2">
+                          <div className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateRule(idx, {
+                                  targetNodeUuid: undefined,
+                                  targetGeo: rule.targetGeo || "上海",
+                                })
+                              }
+                              className={cn(
+                                "rounded-md px-2 py-0.5 transition-colors",
+                                !isHostRule
+                                  ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
+                                  : "text-fg-muted hover:text-fg"
+                              )}
+                            >
+                              外部城市
+                            </button>
+                            <button
+                              type="button"
+                              disabled={nodes.length === 0}
+                              onClick={() => {
+                                const guessed =
+                                  guessPeerNode(rule.match || rule.label, nodes) ??
+                                  nodes[0];
+                                if (!guessed) return;
+                                updateRule(idx, {
+                                  targetNodeUuid: guessed.uuid,
+                                  targetGeo: undefined,
+                                });
+                              }}
+                              className={cn(
+                                "rounded-md px-2 py-0.5 transition-colors disabled:opacity-40",
+                                isHostRule
+                                  ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
+                                  : "text-fg-muted hover:text-fg"
+                              )}
+                            >
+                              探针主机
+                            </button>
+                          </div>
+
+                          {isHostRule ? (
+                            <select
+                              value={rule.targetNodeUuid ?? ""}
+                              onChange={(e) => {
+                                const host = nodes.find((n) => n.uuid === e.target.value);
+                                updateRule(idx, {
+                                  targetNodeUuid: e.target.value || undefined,
+                                  targetGeo: undefined,
+                                  ...(host
+                                    ? {
+                                        label: shortenTaskName(host.name),
+                                        match: host.name,
+                                      }
+                                    : {}),
+                                });
+                              }}
+                              className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                            >
+                              {nodes.map((n) => (
+                                <option key={n.uuid} value={n.uuid}>
+                                  {getRegionEmoji(n.region)} {n.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              list="orbit-geo-presets"
+                              value={rule.targetGeo ?? ""}
+                              onChange={(e) =>
+                                updateRule(idx, {
+                                  targetGeo: e.target.value,
+                                  targetNodeUuid: undefined,
+                                })
+                              }
+                              placeholder="飞线城市 / 经纬度"
+                              className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-fg focus:border-[var(--accent)] focus:outline-none"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </>
