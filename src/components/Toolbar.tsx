@@ -24,8 +24,8 @@ const LAYOUT_OPTIONS: Array<{
   label: string;
   icon: typeof LayoutGrid;
 }> = [
-  { value: "standard", label: "标准卡片 (3 列)", icon: LayoutGrid },
-  { value: "compact", label: "紧凑卡片 (4 列)", icon: Grid3X3 },
+  { value: "standard", label: "标准方卡 (4 列)", icon: LayoutGrid },
+  { value: "compact", label: "紧凑方卡 (5 列)", icon: Grid3X3 },
   { value: "list", label: "极简列表", icon: Rows3 },
 ];
 
