@@ -164,11 +164,24 @@ export function parsePingConfigJson(
       }
     }
 
+    const thresholds = sanitizeThresholds(parsed.thresholds, fallback.thresholds);
+    // Seamlessly migrate untouched v0.1 legacy defaults (70/150/240) to 150/250/350
+    // while keeping every user-customized node slot and rule intact.
+    if (
+      thresholds.latencyGood === 70 &&
+      thresholds.latencyWarn === 150 &&
+      thresholds.latencyHigh === 240
+    ) {
+      thresholds.latencyGood = DEFAULT_THRESHOLDS.latencyGood;
+      thresholds.latencyWarn = DEFAULT_THRESHOLDS.latencyWarn;
+      thresholds.latencyHigh = DEFAULT_THRESHOLDS.latencyHigh;
+    }
+
     return {
       version: 1,
       windowHours,
       metricMode,
-      thresholds: sanitizeThresholds(parsed.thresholds, fallback.thresholds),
+      thresholds,
       rules,
       nodes,
     };
