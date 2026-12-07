@@ -1117,6 +1117,47 @@ export function OrbitGlobe() {
     };
   }, [settings.showGlobe]);
 
+  const cityGroups = useMemo(() => {
+    const map = new Map<string, GlobeNodePoint[]>();
+    for (const pt of globePoints) {
+      const arr = map.get(pt.cityLabel) ?? [];
+      arr.push(pt);
+      map.set(pt.cityLabel, arr);
+    }
+    return [...map.entries()].map(([cityLabel, points]) => ({
+      cityLabel,
+      points,
+    }));
+  }, [globePoints]);
+
+  const focusedInfo = useMemo(() => {
+    if (!focusedNodeUuid) return null;
+    for (const group of cityGroups) {
+      const idx = group.points.findIndex((p) => p.node.uuid === focusedNodeUuid);
+      if (idx >= 0) {
+        return {
+          node: group.points[idx].node,
+          cityLabel: group.cityLabel,
+          index: idx,
+          total: group.points.length,
+        };
+      }
+    }
+    return null;
+  }, [cityGroups, focusedNodeUuid]);
+
+  const cycleFocusInPoints = (points: GlobeNodePoint[]) => {
+    if (!points.length) return;
+    const curIdx = points.findIndex((p) => p.node.uuid === focusedNodeUuid);
+    if (curIdx < 0) {
+      setFocusedNodeUuid(points[0].node.uuid);
+    } else if (curIdx + 1 < points.length) {
+      setFocusedNodeUuid(points[curIdx + 1].node.uuid);
+    } else {
+      setFocusedNodeUuid(null);
+    }
+  };
+
   if (!settings.showGlobe) return null;
 
   const findNearestHit = (clientX: number, clientY: number): ProjectedHit | null => {
@@ -1193,7 +1234,8 @@ export function OrbitGlobe() {
       velocityRef.current = [0, 0];
       const hit = findNearestHit(e.clientX, e.clientY);
       if (hit) {
-        setFocusedNodeUuid(focusedNodeUuid === hit.node.uuid ? null : hit.node.uuid);
+        const sameSpot = globePoints.filter((p) => p.cityLabel === hit.cityLabel);
+        cycleFocusInPoints(sameSpot.length ? sameSpot : [globePoints.find((p) => p.node.uuid === hit.node.uuid)!].filter(Boolean));
       } else {
         setFocusedNodeUuid(null);
       }
@@ -1222,9 +1264,22 @@ export function OrbitGlobe() {
           ref={containerRef}
           className="relative h-[245px] w-full select-none sm:h-[272px]"
         >
-          <div className="pointer-events-none absolute left-5 top-4 z-10 flex items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle uppercase">
-            <span className="size-1.5 rounded-full bg-ok" />
-            <span>Global Orbit · {precomputedArcs.length} Links</span>
+          <div className="pointer-events-none absolute left-5 top-4 z-10 flex max-w-[75%] items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle">
+            <span className="size-1.5 shrink-0 rounded-full bg-ok" />
+            {focusedInfo ? (
+              <span className="truncate text-fg-muted">
+                {focusedInfo.node.name}
+                {focusedInfo.total > 1 ? (
+                  <span className="ml-1.5 text-fg-subtle tabular-nums">
+                    {focusedInfo.index + 1}/{focusedInfo.total}
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <span className="uppercase">
+                Global Orbit · {precomputedArcs.length} Links
+              </span>
+            )}
           </div>
 
           <div className="absolute right-4 top-3.5 z-10 flex items-center gap-1">
@@ -1264,21 +1319,36 @@ export function OrbitGlobe() {
           />
 
           <div className="absolute bottom-3 left-4 right-4 z-10 flex flex-wrap items-center gap-1.5">
-            {globePoints.slice(0, 7).map((pt) => {
-              const selected = focusedNodeUuid === pt.node.uuid;
+            {cityGroups.slice(0, 8).map((group) => {
+              const activeIdx = group.points.findIndex(
+                (p) => p.node.uuid === focusedNodeUuid
+              );
+              const selected = activeIdx >= 0;
               return (
                 <button
-                  key={pt.node.uuid}
+                  key={group.cityLabel}
                   type="button"
-                  onClick={() => setFocusedNodeUuid(selected ? null : pt.node.uuid)}
+                  onClick={() => cycleFocusInPoints(group.points)}
+                  title={
+                    group.points.length > 1
+                      ? `${group.cityLabel}（点击循环切换 ${group.points.length} 台主机）`
+                      : group.points[0].node.name
+                  }
                   className={cn(
-                    "rounded-full px-2.5 py-0.5 text-[11px] transition-colors",
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] transition-colors",
                     selected
                       ? "bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_40%,transparent)]"
                       : "bg-[color-mix(in_srgb,var(--surface-strong)_78%,transparent)] text-fg-muted hover:text-fg"
                   )}
                 >
-                  {pt.cityLabel}
+                  <span>{group.cityLabel}</span>
+                  {group.points.length > 1 ? (
+                    <span className="text-[10px] opacity-65 tabular-nums">
+                      {selected
+                        ? `${activeIdx + 1}/${group.points.length}`
+                        : group.points.length}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
