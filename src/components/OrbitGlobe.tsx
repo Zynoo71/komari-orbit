@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   geoDistance,
-  geoGraticule10,
+  geoGraticule,
   geoInterpolate,
   geoOrthographic,
   geoPath,
@@ -31,7 +31,7 @@ import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
 const DEG = Math.PI / 180;
 const ARC_STEPS = 48;
 const TRAIL_SEGMENTS = 5;
-const CRUISE_FRAME_MS = 32; // ~30fps during calm auto-rotate/cruise; full 60/120fps during drag/focus
+const CRUISE_FRAME_MS = 40; // ~25fps calm cruise; instant 60/120fps during drag/glide/focus
 const MAX_DPR = 2; // Keep integer 2x Retina ratio so 10px canvas labels stay razor-sharp
 /** < ~100 km on Earth radius (6371km) -> render as local orbital pulse loop */
 const LOCAL_DIST_RAD = 0.016;
@@ -97,7 +97,8 @@ const landFeature = feature(
   (worldAtlas as unknown as Topology<{ land: GeometryCollection }>).objects.land
 );
 
-const graticule = geoGraticule10();
+// 20-degree graticule halves projection vertices while looking cleaner on compact globes
+const graticule = geoGraticule().step([20, 20])();
 
 function toUnitSphere(lonDeg: number, latDeg: number): Vec3 {
   const lon = lonDeg * DEG;
@@ -496,36 +497,35 @@ export function OrbitGlobe() {
     let height = 320;
     let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
 
-    // Offscreen back-buffer caches the static globe base (halo + sphere + graticule + land + rim)
-    // so when rotation & zoom are settled we only blit 1 texture + draw lightweight ping arcs.
+    // Layer 1 (shellCanvas): rotation-invariant halo + glass sphere + rim glow (rebuilt only on resize/zoom/theme)
+    const shellCanvas = document.createElement("canvas");
+    const shellCtx = shellCanvas.getContext("2d", { alpha: true });
+
+    // Layer 2 (baseCanvas): shell + rotated graticule & land (rebuilt only when angle/zoom changes)
     const baseCanvas = document.createElement("canvas");
     const baseCtx = baseCanvas.getContext("2d", { alpha: true });
 
-    const mapProjection = geoOrthographic().clipAngle(90).precision(0.6);
+    const mapProjection = geoOrthographic().clipAngle(90).precision(0.65);
     const mapPath = geoPath(mapProjection, baseCtx ?? ctx);
 
     const arcX = new Float32Array(ARC_STEPS + 1);
     const arcY = new Float32Array(ARC_STEPS + 1);
     const arcZ = new Float32Array(ARC_STEPS + 1);
 
-    let cachedGradKey = "";
+    let cachedShellKey = "";
     let cachedBaseKey = "";
-    let haloGrad: CanvasGradient | null = null;
-    let sphereGrad: CanvasGradient | null = null;
-    let rimGrad: CanvasGradient | null = null;
 
-    const rebuildGradients = (
-      gCtx: CanvasRenderingContext2D,
-      cx: number,
-      cy: number,
-      radius: number,
-      dark: boolean
-    ) => {
-      const key = `${cx.toFixed(1)}:${cy.toFixed(1)}:${Math.round(radius * 2)}:${dark ? 1 : 0}`;
-      if (key === cachedGradKey) return;
-      cachedGradKey = key;
+    const ensureShellLayer = (cx: number, cy: number, radius: number, dark: boolean) => {
+      if (!shellCtx) return;
+      const key = `${width}:${height}:${dpr}:${Math.round(radius * 2)}:${dark ? 1 : 0}`;
+      if (key === cachedShellKey) return;
+      cachedShellKey = key;
 
-      haloGrad = gCtx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.26);
+      shellCtx.save();
+      shellCtx.scale(dpr, dpr);
+      shellCtx.clearRect(0, 0, width, height);
+
+      const haloGrad = shellCtx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.26);
       if (dark) {
         haloGrad.addColorStop(0, "rgba(45, 212, 159, 0.12)");
         haloGrad.addColorStop(0.5, "rgba(148, 163, 184, 0.035)");
@@ -535,8 +535,12 @@ export function OrbitGlobe() {
         haloGrad.addColorStop(0.55, "rgba(15, 23, 42, 0.02)");
         haloGrad.addColorStop(1, "rgba(15, 118, 110, 0)");
       }
+      shellCtx.beginPath();
+      shellCtx.arc(cx, cy, radius * 1.26, 0, Math.PI * 2);
+      shellCtx.fillStyle = haloGrad;
+      shellCtx.fill();
 
-      sphereGrad = gCtx.createRadialGradient(
+      const sphereGrad = shellCtx.createRadialGradient(
         cx - radius * 0.36,
         cy - radius * 0.34,
         radius * 0.06,
@@ -553,8 +557,12 @@ export function OrbitGlobe() {
         sphereGrad.addColorStop(0.68, "rgba(241, 245, 249, 0.94)");
         sphereGrad.addColorStop(1, "rgba(222, 230, 240, 0.9)");
       }
+      shellCtx.beginPath();
+      shellCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+      shellCtx.fillStyle = sphereGrad;
+      shellCtx.fill();
 
-      rimGrad = gCtx.createRadialGradient(cx, cy, radius * 0.82, cx, cy, radius);
+      const rimGrad = shellCtx.createRadialGradient(cx, cy, radius * 0.82, cx, cy, radius);
       if (dark) {
         rimGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
         rimGrad.addColorStop(1, "rgba(203, 213, 225, 0.16)");
@@ -562,6 +570,17 @@ export function OrbitGlobe() {
         rimGrad.addColorStop(0, "rgba(15, 23, 42, 0)");
         rimGrad.addColorStop(1, "rgba(15, 23, 42, 0.08)");
       }
+      shellCtx.beginPath();
+      shellCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+      shellCtx.fillStyle = rimGrad;
+      shellCtx.fill();
+      shellCtx.strokeStyle = dark
+        ? "rgba(255, 255, 255, 0.14)"
+        : "rgba(15, 23, 42, 0.14)";
+      shellCtx.lineWidth = 0.9;
+      shellCtx.stroke();
+
+      shellCtx.restore();
     };
 
     const resize = () => {
@@ -581,9 +600,11 @@ export function OrbitGlobe() {
       canvas.height = pxH;
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
+      shellCanvas.width = pxW;
+      shellCanvas.height = pxH;
       baseCanvas.width = pxW;
       baseCanvas.height = pxH;
-      cachedGradKey = "";
+      cachedShellKey = "";
       cachedBaseKey = "";
     };
 
@@ -708,36 +729,25 @@ export function OrbitGlobe() {
       const radius = baseRadius * zoomRef.current;
       const rot = rotationRef.current;
 
-      // Render static globe layers into offscreen baseCanvas ONLY when angle/zoom/theme changes
-      const baseKey = `${width}:${height}:${dpr}:${dark ? 1 : 0}:${Math.round(rot[0] * 20)}:${Math.round(rot[1] * 20)}:${Math.round(radius * 4)}`;
+      // Rebuild rotated land layer ONLY when angle/zoom/theme changes (blits pre-rendered shellCanvas)
+      const baseKey = `${width}:${height}:${dpr}:${dark ? 1 : 0}:${Math.round(rot[0] * 16)}:${Math.round(rot[1] * 16)}:${Math.round(radius * 4)}`;
       if (baseCtx && baseKey !== cachedBaseKey) {
         cachedBaseKey = baseKey;
-        rebuildGradients(baseCtx, cx, cy, radius, dark);
+        ensureShellLayer(cx, cy, radius, dark);
         mapProjection.translate([cx, cy]).scale(radius).rotate(rot);
 
         baseCtx.save();
         baseCtx.scale(dpr, dpr);
         baseCtx.clearRect(0, 0, width, height);
 
-        if (haloGrad) {
-          baseCtx.beginPath();
-          baseCtx.arc(cx, cy, radius * 1.26, 0, Math.PI * 2);
-          baseCtx.fillStyle = haloGrad;
-          baseCtx.fill();
-        }
-
-        if (sphereGrad) {
-          baseCtx.beginPath();
-          baseCtx.arc(cx, cy, radius, 0, Math.PI * 2);
-          baseCtx.fillStyle = sphereGrad;
-          baseCtx.fill();
-        }
+        // Single texture copy for halo + sphere + rim glow
+        baseCtx.drawImage(shellCanvas, 0, 0, width, height);
 
         baseCtx.beginPath();
         mapPath(graticule);
         baseCtx.strokeStyle = dark
-          ? "rgba(255, 255, 255, 0.045)"
-          : "rgba(15, 23, 42, 0.05)";
+          ? "rgba(255, 255, 255, 0.05)"
+          : "rgba(15, 23, 42, 0.055)";
         baseCtx.lineWidth = 0.6;
         baseCtx.stroke();
 
@@ -751,18 +761,6 @@ export function OrbitGlobe() {
           ? "rgba(203, 213, 225, 0.24)"
           : "rgba(15, 23, 42, 0.2)";
         baseCtx.lineWidth = 0.72;
-        baseCtx.stroke();
-
-        if (rimGrad) {
-          baseCtx.beginPath();
-          baseCtx.arc(cx, cy, radius, 0, Math.PI * 2);
-          baseCtx.fillStyle = rimGrad;
-          baseCtx.fill();
-        }
-        baseCtx.strokeStyle = dark
-          ? "rgba(255, 255, 255, 0.14)"
-          : "rgba(15, 23, 42, 0.14)";
-        baseCtx.lineWidth = 0.9;
         baseCtx.stroke();
 
         baseCtx.restore();

@@ -18,7 +18,7 @@ export function Header({
   const isDark = resolvedTheme === "dark";
 
   return (
-    <header className="sticky top-0 z-30 bg-[color-mix(in_srgb,var(--bg)_72%,transparent)] backdrop-blur-xl">
+    <header className="sticky top-0 z-30 border-b border-[color-mix(in_srgb,var(--border)_55%,transparent)] bg-[color-mix(in_srgb,var(--bg)_90%,transparent)]">
       <div className="mx-auto flex h-14 w-full max-w-[1400px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <button
           type="button"
