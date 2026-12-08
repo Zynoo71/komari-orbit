@@ -160,44 +160,63 @@ export function findMatchedPeerNode<
   const lowerTask = taskName.trim().toLowerCase();
   if (!lowerTask) return null;
 
-  // 1. Direct substring match (case-insensitive)
-  let bestExact: T | null = null;
+  // 1a. Task name contains the full candidate node name (most specific wins)
+  let bestContained: T | null = null;
   for (const candidate of allNodes) {
     if (candidate.uuid === selfUuid) continue;
     const cname = candidate.name.trim().toLowerCase();
     if (cname.length < 3) continue;
-    if (lowerTask.includes(cname) || cname.includes(lowerTask)) {
-      if (!bestExact || cname.length > bestExact.name.length) {
-        bestExact = candidate;
+    if (lowerTask.includes(cname)) {
+      if (!bestContained || cname.length > bestContained.name.length) {
+        bestContained = candidate;
       }
     }
   }
-  if (bestExact) return bestExact;
+  if (bestContained) return bestContained;
 
-  // 2. Fuzzy token match (e.g. "YunYoo Fra 9929" matches "YunYoo FRA 9929")
-  const taskTokens = lowerTask.split(/[\s\-_→↗]+/).filter((t) => t.length >= 2);
+  // 1b. Candidate node name contains the full task name — ONLY when task name is specific (>=4 chars) AND unique
+  if (lowerTask.length >= 4) {
+    const reverseMatches: T[] = [];
+    for (const candidate of allNodes) {
+      if (candidate.uuid === selfUuid) continue;
+      const cname = candidate.name.trim().toLowerCase();
+      if (cname.includes(lowerTask)) reverseMatches.push(candidate);
+    }
+    if (reverseMatches.length === 1) return reverseMatches[0];
+  }
+
+  // 2. Fuzzy token match (e.g. "YunYoo Fra 9929" matches "YunYoo FRA 9929", without ambiguous 2-char partial collisions)
+  const taskTokens = lowerTask.split(/[\s\-_→↗.]+/).filter((t) => t.length >= 2);
   if (taskTokens.length < 2) return null;
 
   let bestFuzzy: T | null = null;
   let bestScore = 0;
+  let tied = false;
   for (const candidate of allNodes) {
     if (candidate.uuid === selfUuid) continue;
     const cTokens = candidate.name
       .toLowerCase()
-      .split(/[\s\-_]+/)
+      .split(/[\s\-_.]+/)
       .filter((t) => t.length >= 2);
     if (!cTokens.length) continue;
     const hits = taskTokens.filter((t) =>
-      cTokens.some((ct) => ct === t || ct.includes(t) || t.includes(ct))
+      cTokens.some((ct) =>
+        ct === t || (t.length >= 3 && ct.length >= 3 && (ct.includes(t) || t.includes(ct)))
+      )
     ).length;
-    if (hits >= 2 && hits / Math.max(taskTokens.length, cTokens.length) >= 0.5) {
-      if (hits > bestScore) {
-        bestScore = hits;
+    const ratio = hits / Math.max(taskTokens.length, cTokens.length);
+    if (hits >= 2 && ratio >= 0.5) {
+      const score = hits + ratio;
+      if (score > bestScore + 1e-6) {
+        bestScore = score;
         bestFuzzy = candidate;
+        tied = false;
+      } else if (Math.abs(score - bestScore) <= 1e-6) {
+        tied = true;
       }
     }
   }
-  return bestFuzzy;
+  return tied ? null : bestFuzzy;
 }
 
 export function computeNodePingBundle(
@@ -280,7 +299,7 @@ export function computeNodePingBundle(
     const targetKind: "external" | "node" = peerNode ? "node" : "external";
     const geo = peerNode
       ? resolveNodeGeo(peerNode)
-      : resolvePingTargetGeo(plan.task.name, plan.targetGeo, defaultHub);
+      : resolvePingTargetGeo(plan.task.name, plan.targetGeo, defaultHub, plan.label);
 
     return {
       taskId: plan.task.id,

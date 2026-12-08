@@ -46,12 +46,12 @@ export const GEO_PLACES: GeoPlace[] = [
   { label: "奥克兰", coord: [174.76, -36.85], aliases: ["奥克兰", "新西兰", "new zealand", "nz"] },
 
   // North America hubs
-  { label: "洛杉矶", coord: [-118.24, 34.05], aliases: ["洛杉矶", "los angeles", "lax", "美西", "us-west"] },
-  { label: "圣何塞", coord: [-121.89, 37.34], aliases: ["圣何塞", "san jose", "sjc", "硅谷", "旧金山", "sfo"] },
+  { label: "洛杉矶", coord: [-118.24, 34.05], aliases: ["洛杉矶", "los angeles", "lax", "la", "美西", "us-west"] },
+  { label: "圣何塞", coord: [-121.89, 37.34], aliases: ["圣何塞", "san jose", "sjc", "sj", "硅谷", "旧金山", "sfo", "sf"] },
   { label: "西雅图", coord: [-122.33, 47.61], aliases: ["西雅图", "seattle", "sea"] },
   { label: "达拉斯", coord: [-96.8, 32.78], aliases: ["达拉斯", "dallas", "dfw"] },
   { label: "芝加哥", coord: [-87.63, 41.88], aliases: ["芝加哥", "chicago", "ord"] },
-  { label: "纽约", coord: [-74.01, 40.71], aliases: ["纽约", "new york", "nyc", "ewr", "美东", "us-east", "阿什本", "ashburn", "virginia"] },
+  { label: "纽约", coord: [-74.01, 40.71], aliases: ["纽约", "new york", "nyc", "ny", "ewr", "美东", "us-east", "阿什本", "ashburn", "virginia"] },
   { label: "迈阿密", coord: [-80.19, 25.76], aliases: ["迈阿密", "miami", "mia"] },
   { label: "多伦多", coord: [-79.38, 43.65], aliases: ["多伦多", "温哥华", "加拿大", "canada", "yyz", "yvr", "ca"] },
 
@@ -174,7 +174,8 @@ export function resolveNodeGeo(node: { name: string; region: string; group?: str
 export function resolvePingTargetGeo(
   taskName: string,
   explicitGeo?: string,
-  defaultHub = "上海"
+  defaultHub = "上海",
+  labelHint?: string
 ): { label: string; coord: [number, number] } {
   if (explicitGeo?.trim()) {
     const resolved = resolveGeoText(explicitGeo);
@@ -183,6 +184,11 @@ export function resolvePingTargetGeo(
 
   const fromTask = resolveGeoText(taskName);
   if (fromTask) return fromTask;
+
+  if (labelHint?.trim() && labelHint.trim() !== taskName.trim()) {
+    const fromLabel = resolveGeoText(labelHint);
+    if (fromLabel) return fromLabel;
+  }
 
   // Carrier keywords without city default to representative hubs
   const lower = taskName.toLowerCase();
