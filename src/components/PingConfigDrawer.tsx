@@ -654,23 +654,37 @@ export function PingConfigDrawer({
                           ? adminTaskMap.get(slot.taskId)
                           : adminTasks.find((t) => t.name === slot.taskName);
 
+                      const ipMatchedPeerId = adminTask?.target
+                        ? ipToPeerUuid.get(extractTargetHost(adminTask.target))
+                        : undefined;
+                      const ipMatchedPeer = ipMatchedPeerId
+                        ? nodes.find((n) => n.uuid === ipMatchedPeerId)
+                        : undefined;
+
+                      const explicitPeer = slot.targetNodeUuid
+                        ? nodes.find(
+                            (n) =>
+                              n.uuid === slot.targetNodeUuid ||
+                              n.name === slot.targetNodeUuid
+                          )
+                        : undefined;
+
                       const matchedPeer =
-                        (slot.targetNodeUuid
-                          ? nodes.find((n) => n.uuid === slot.targetNodeUuid)
-                          : undefined) ??
-                        (adminTask?.target
-                          ? (() => {
-                              const peerId = ipToPeerUuid.get(extractTargetHost(adminTask.target));
-                              return peerId ? nodes.find((n) => n.uuid === peerId) : undefined;
-                            })()
-                          : undefined) ??
+                        explicitPeer ??
+                        ipMatchedPeer ??
                         findMatchedPeerNode(
                           selectedNode.uuid,
                           slot.taskName ?? "",
-                          slot.targetNodeUuid,
+                          undefined,
                           undefined,
                           nodes
                         );
+
+                      const hasIpMismatch = Boolean(
+                        ipMatchedPeer &&
+                          explicitPeer &&
+                          ipMatchedPeer.uuid !== explicitPeer.uuid
+                      );
 
                       return (
                         <div
@@ -730,16 +744,63 @@ export function PingConfigDrawer({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
-                            <span className="shrink-0 text-[11px] text-fg-muted">卡片简称</span>
-                            <input
-                              type="text"
-                              value={slot.label ?? ""}
-                              onChange={(e) => patchSlot(idx, { label: e.target.value })}
-                              placeholder={inferDefaultLabel(slot.taskName ?? "")}
-                              className="h-7 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-fg outline-none focus:border-[var(--accent)]"
-                            />
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <label className="flex items-center gap-1.5">
+                              <span className="shrink-0 text-[11px] text-fg-muted">简称</span>
+                              <input
+                                type="text"
+                                value={slot.label ?? ""}
+                                onChange={(e) => patchSlot(idx, { label: e.target.value })}
+                                placeholder={inferDefaultLabel(slot.taskName ?? "")}
+                                className="h-7 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs text-fg outline-none focus:border-[var(--accent)]"
+                              />
+                            </label>
+
+                            <label className="flex items-center gap-1.5">
+                              <span className="shrink-0 text-[11px] text-fg-muted">对端机器</span>
+                              <select
+                                value={explicitPeer?.uuid ?? ""}
+                                onChange={(e) =>
+                                  patchSlot(idx, {
+                                    targetNodeUuid: e.target.value || undefined,
+                                    targetGeo: undefined,
+                                  })
+                                }
+                                className="h-7 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs text-fg outline-none focus:border-[var(--accent)]"
+                              >
+                                <option value="">
+                                  {ipMatchedPeer
+                                    ? `自动（IP → ${ipMatchedPeer.name}）`
+                                    : "外部地址 / 自动识别"}
+                                </option>
+                                {peerNodes.map((peer) => (
+                                  <option key={peer.uuid} value={peer.uuid}>
+                                    ↗ {peer.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
                           </div>
+
+                          {hasIpMismatch && ipMatchedPeer ? (
+                            <div className="flex items-center justify-between gap-2 rounded-lg border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] text-warn">
+                              <span className="truncate">
+                                目标 IP 实际对应 {ipMatchedPeer.name}（当前指向 {explicitPeer?.name}）
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  patchSlot(idx, {
+                                    targetNodeUuid: ipMatchedPeer.uuid,
+                                    targetGeo: undefined,
+                                  })
+                                }
+                                className="shrink-0 rounded-md bg-warn/20 px-2 py-0.5 font-medium text-warn hover:bg-warn/30"
+                              >
+                                一键修正
+                              </button>
+                            </div>
+                          ) : null}
                         </div>
                       );
                     })}
