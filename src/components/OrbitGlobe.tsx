@@ -187,12 +187,12 @@ function buildElevatedArc(
   const toVec = toUnitSphere(toCoord[0], toCoord[1]);
   const planeNormal = normalize(cross(fromVec, toVec));
 
-  // Short-range arcs get a graceful minimum bridge lift; cap long trans-polar lift so arcs stay inside canvas
+  // Proportional arc lift tuned for the monumental rising dome (stays clear of top card border)
   const baseLift =
     dist < NEAR_DIST_RAD
-      ? Math.max(0.078, 0.064 + dist * 0.14)
-      : Math.min(0.195, 0.056 + dist * 0.092);
-  const liftBonus = Math.abs(fanOffset) * 0.016;
+      ? Math.max(0.068, 0.056 + dist * 0.12)
+      : Math.min(0.155, 0.048 + dist * 0.075);
+  const liftBonus = Math.abs(fanOffset) * 0.012;
   const maxLift = baseLift + liftBonus;
 
   // Lateral bowing fans parallel arcs cleanly apart while pinning true endpoints
@@ -449,7 +449,10 @@ export function OrbitGlobe() {
   const hoveredUuidRef = useRef<string | null>(hoveredHit?.node.uuid ?? null);
   hoveredUuidRef.current = hoveredHit?.node.uuid ?? null;
 
-  const rotationRef = useRef<[number, number, number]>([-112, -22, 0]);
+  const showStatsRef = useRef(settings.showStatsBar);
+  showStatsRef.current = settings.showStatsBar;
+
+  const rotationRef = useRef<[number, number, number]>([-106, -14, 0]);
   const velocityRef = useRef<[number, number]>([0, 0]);
   const targetRotationRef = useRef<[number, number] | null>(null);
   const zoomRef = useRef(1);
@@ -464,7 +467,7 @@ export function OrbitGlobe() {
   } | null>(null);
   const projectedHitsRef = useRef<ProjectedHit[]>([]);
 
-  // Focus kinematics: spin toward node + smart proximity zoom-in when arcs are short-range
+  // Focus kinematics: tilt node smoothly into the rising dome's upper-center sweet spot (+30° apparent lat)
   useEffect(() => {
     if (!focusedNodeUuid) {
       targetRotationRef.current = null;
@@ -476,14 +479,14 @@ export function OrbitGlobe() {
     velocityRef.current = [0, 0];
     targetRotationRef.current = [
       -found.coord[0],
-      Math.max(-52, Math.min(52, -found.coord[1])),
+      Math.max(-56, Math.min(60, 30 - found.coord[1])),
     ];
     if (found.slots.length > 0 && found.maxArcDist < 0.08) {
-      targetZoomRef.current = 1.38;
+      targetZoomRef.current = 1.12;
     } else if (found.slots.length > 0 && found.maxArcDist < 0.28) {
-      targetZoomRef.current = 1.22;
-    } else {
       targetZoomRef.current = 1.07;
+    } else {
+      targetZoomRef.current = 1.02;
     }
   }, [focusedNodeUuid, globePoints]);
 
@@ -729,10 +732,14 @@ export function OrbitGlobe() {
         }
       }
 
-      const cx = width * 0.5;
-      const cy = height * 0.515;
-      const baseRadius = Math.min(width * 0.4, height * 0.385);
+      const desktopSplit = showStatsRef.current && width >= 900;
+      const cx = desktopSplit ? Math.min(width * 0.265, 360) : width * 0.5;
+      const cy = height * 1.05;
+      const baseRadius = desktopSplit
+        ? Math.min(width * 0.22, height * 0.86)
+        : Math.min(width * 0.46, height * 0.85);
       const radius = baseRadius * zoomRef.current;
+      const labelBoundWidth = desktopSplit ? width * 0.54 : width;
       const rot = rotationRef.current;
 
       // Rebuild rotated land layer ONLY when angle/zoom/theme changes (blits pre-rendered shellCanvas)
@@ -1047,6 +1054,7 @@ export function OrbitGlobe() {
 
         const x = cx + radius * x1;
         const y = cy - radius * y2;
+        if (y > height + 8) continue;
 
         hits.push({
           node: pt.node,
@@ -1104,7 +1112,7 @@ export function OrbitGlobe() {
 
       // 8. Draw collision-relaxed focused labels + hairline leader lines
       if (pendingLabels.length > 0) {
-        relaxLabels(pendingLabels, width, height);
+        relaxLabels(pendingLabels, labelBoundWidth, height);
 
         for (const lb of pendingLabels) {
           const distToAnchor = Math.hypot(lb.x - lb.anchorX, lb.y - lb.anchorY);
@@ -1292,25 +1300,23 @@ export function OrbitGlobe() {
     setFocusedNodeUuid(null);
     velocityRef.current = [0, 0];
     targetZoomRef.current = 1;
-    targetRotationRef.current = [-112, -22];
+    targetRotationRef.current = [-106, -14];
   };
 
   const traffic = formatBytesSplit(overview.trafficTotal);
 
   return (
     <section className="orbit-glass relative overflow-hidden rounded-3xl">
-      <div
-        className={cn(
-          "grid grid-cols-1",
-          settings.showStatsBar && "lg:grid-cols-[minmax(0,1.06fr)_minmax(0,0.94fr)]"
-        )}
-      >
-        {/* Left: Seamless Floating Luminous Vector Globe */}
+      <div className="relative flex flex-col lg:h-[246px] lg:flex-row">
+        {/* Monumental Bleed Horizon Globe — fills unified canvas on desktop, top half on mobile */}
         <div
           ref={containerRef}
-          className="relative h-[228px] w-full select-none sm:h-[246px]"
+          className={cn(
+            "relative h-[228px] w-full select-none sm:h-[246px]",
+            settings.showStatsBar && "lg:absolute lg:inset-0 lg:h-full"
+          )}
         >
-          <div className="pointer-events-none absolute left-5 top-4 z-10 flex max-w-[75%] items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle">
+          <div className="pointer-events-none absolute left-5 top-4 z-10 flex max-w-[60%] items-center gap-2 text-[11px] font-medium tracking-wider text-fg-subtle">
             <span className="size-1.5 shrink-0 rounded-full bg-ok" />
             {focusedInfo ? (
               <span className="truncate text-fg-muted">
@@ -1328,7 +1334,12 @@ export function OrbitGlobe() {
             )}
           </div>
 
-          <div className="absolute right-4 top-3.5 z-10 flex items-center gap-1">
+          <div
+            className={cn(
+              "absolute right-4 top-3.5 z-20 flex items-center gap-1",
+              settings.showStatsBar && "lg:right-4"
+            )}
+          >
             <button
               type="button"
               onClick={() => setAutoRotate((v) => !v)}
@@ -1364,7 +1375,12 @@ export function OrbitGlobe() {
             )}
           />
 
-          <div className="absolute bottom-3 left-4 right-4 z-10 flex flex-wrap items-center gap-1.5">
+          <div
+            className={cn(
+              "absolute bottom-3.5 left-5 right-4 z-20 flex flex-wrap items-center gap-1.5",
+              settings.showStatsBar && "lg:right-auto lg:max-w-[50%]"
+            )}
+          >
             {cityGroups.slice(0, 8).map((group) => {
               const activeIdx = group.points.findIndex(
                 (p) => p.node.uuid === focusedNodeUuid
@@ -1381,10 +1397,10 @@ export function OrbitGlobe() {
                       : group.points[0].node.name
                   }
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] transition-colors",
+                    "inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-0.5 text-[11px] backdrop-blur-xs transition-colors",
                     selected
-                      ? "bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[color-mix(in_srgb,var(--accent)_40%,transparent)]"
-                      : "bg-[color-mix(in_srgb,var(--surface-strong)_78%,transparent)] text-fg-muted hover:text-fg"
+                      ? "border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "bg-[color-mix(in_srgb,var(--surface-strong)_72%,transparent)] text-fg-muted hover:text-fg"
                   )}
                 >
                   <span>{group.cityLabel}</span>
@@ -1401,10 +1417,18 @@ export function OrbitGlobe() {
           </div>
         </div>
 
-        {/* Right: Pure Global Cluster Overview (no duplicate single-node block) */}
+        {/* Seamless atmospheric scrim on desktop (replaces hard vertical border) */}
         {settings.showStatsBar ? (
-          <div className="flex flex-col justify-center border-t border-[var(--border)] px-6 py-4 sm:px-8 lg:border-l lg:border-t-0">
-            <div className="grid grid-cols-2 gap-x-8 gap-y-5">
+          <div
+            aria-hidden="true"
+            className="orbit-hero-scrim pointer-events-none hidden lg:absolute lg:inset-0 lg:z-[5] lg:block"
+          />
+        ) : null}
+
+        {/* Right: Floating Global Cluster Overview */}
+        {settings.showStatsBar ? (
+          <div className="pointer-events-none relative z-10 flex flex-col justify-center border-t border-[var(--border)] px-6 py-4 sm:px-8 lg:ml-auto lg:w-[48%] lg:border-t-0 lg:pl-8 lg:pr-10">
+            <div className="pointer-events-auto grid grid-cols-2 gap-x-8 gap-y-5">
               <div>
                 <div className="text-xs text-fg-muted">在线节点</div>
                 <div className="mt-1 flex items-baseline gap-1.5">
