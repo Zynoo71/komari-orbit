@@ -612,7 +612,9 @@ export function NodeCard({ node }: { node: DisplayNode }) {
                   {formatBytes(node.traffic_limit)}
                 </>
               ) : (
-                "不限流量"
+                <span className="inline-block text-[13px] leading-none" aria-label="不限流量">
+                  ∞
+                </span>
               )
             }
           />
@@ -819,7 +821,9 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
                   {formatBytesCompact(node.traffic_limit)}
                 </>
               ) : (
-                "不限流量"
+                <span className="inline-block text-[12px] leading-none" aria-label="不限流量">
+                  ∞
+                </span>
               )
             }
             title={
