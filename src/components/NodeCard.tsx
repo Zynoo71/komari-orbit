@@ -133,16 +133,60 @@ function PresenceDot({
   );
 }
 
+function TrafficSplitBar({
+  upBytes,
+  downBytes,
+  heightClass = "h-[5px]",
+}: {
+  upBytes: number;
+  downBytes: number;
+  heightClass?: string;
+}) {
+  const total = Math.max(0, upBytes) + Math.max(0, downBytes);
+  const upPct = total > 0 ? (Math.max(0, upBytes) / total) * 100 : 0;
+  const downPct = total > 0 ? 100 - upPct : 0;
+
+  return (
+    <div
+      className={cn(
+        "flex w-full gap-[2px] overflow-hidden rounded-full bg-[var(--track)]",
+        heightClass
+      )}
+    >
+      {total > 0 ? (
+        <>
+          {upPct > 0 ? (
+            <div
+              className="h-full rounded-full bg-ok/50 transition-[width] duration-700 ease-out"
+              style={{ width: `${Math.max(4, upPct)}%` }}
+            />
+          ) : null}
+          {downPct > 0 ? (
+            <div
+              className="h-full rounded-full bg-info/45 transition-[width] duration-700 ease-out"
+              style={{ width: `${Math.max(4, downPct)}%` }}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function MetricRow({
   label,
   percent,
   sub,
   highlightValue = false,
+  valueNode,
+  customBar,
 }: {
   label: string;
   percent: number;
   sub: React.ReactNode;
   highlightValue?: boolean;
+  valueNode?: React.ReactNode;
+  customBar?: React.ReactNode;
 }) {
   const p = clampPercent(percent);
   const valueColor = highlightValue
@@ -157,16 +201,18 @@ function MetricRow({
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[12.5px] text-fg-muted">{label}</span>
-        <AnimatedNumber
-          value={p}
-          format={fmtPct1}
-          className={cn(
-            "text-[13.5px] font-semibold tracking-tight tabular-nums transition-colors duration-400",
-            valueColor
-          )}
-        />
+        {valueNode ?? (
+          <AnimatedNumber
+            value={p}
+            format={fmtPct1}
+            className={cn(
+              "text-[13.5px] font-semibold tracking-tight tabular-nums transition-colors duration-400",
+              valueColor
+            )}
+          />
+        )}
       </div>
-      <FluidBar percent={p} minVisible={3} heightClass="mt-1.5 h-[5px]" />
+      {customBar ?? <FluidBar percent={p} minVisible={3} heightClass="mt-1.5 h-[5px]" />}
       <div className="mt-1.5 truncate text-[11.5px] text-fg-muted tabular-nums">
         {sub}
       </div>
@@ -180,12 +226,16 @@ function CompactMetric({
   sub,
   title,
   highlight = false,
+  valueNode,
+  customBar,
 }: {
   label: string;
   percent: number;
   sub: React.ReactNode;
   title: string;
   highlight?: boolean;
+  valueNode?: React.ReactNode;
+  customBar?: React.ReactNode;
 }) {
   const p = clampPercent(percent);
   const valueColor = highlight
@@ -200,16 +250,18 @@ function CompactMetric({
     <div className="min-w-0" title={title}>
       <div className="flex items-baseline justify-between gap-1 leading-tight">
         <span className="text-[11px] text-fg-muted">{label}</span>
-        <AnimatedNumber
-          value={p}
-          format={fmtPct1}
-          className={cn(
-            "text-[12px] font-semibold tabular-nums transition-colors duration-400",
-            valueColor
-          )}
-        />
+        {valueNode ?? (
+          <AnimatedNumber
+            value={p}
+            format={fmtPct1}
+            className={cn(
+              "text-[12px] font-semibold tabular-nums transition-colors duration-400",
+              valueColor
+            )}
+          />
+        )}
       </div>
-      <FluidBar percent={p} minVisible={3} heightClass="mt-1 h-[4px]" />
+      {customBar ?? <FluidBar percent={p} minVisible={3} heightClass="mt-1 h-[4px]" />}
       <div className="mt-1 truncate text-[10px] leading-tight text-fg-subtle tabular-nums">
         {sub}
       </div>
@@ -535,6 +587,24 @@ export function NodeCard({ node }: { node: DisplayNode }) {
             label="流量"
             percent={m.limited ? m.trafficPct : 0}
             highlightValue={m.limited}
+            valueNode={
+              m.limited ? undefined : (
+                <AnimatedNumber
+                  value={node.net_total_up + node.net_total_down}
+                  format={formatBytes}
+                  className="text-[13.5px] font-semibold tracking-tight text-fg tabular-nums"
+                />
+              )
+            }
+            customBar={
+              m.limited ? undefined : (
+                <TrafficSplitBar
+                  upBytes={node.net_total_up}
+                  downBytes={node.net_total_down}
+                  heightClass="mt-1.5 h-[5px]"
+                />
+              )
+            }
             sub={
               m.limited ? (
                 <>
@@ -542,13 +612,7 @@ export function NodeCard({ node }: { node: DisplayNode }) {
                   {formatBytes(node.traffic_limit)}
                 </>
               ) : (
-                <>
-                  <AnimatedNumber
-                    value={node.net_total_up + node.net_total_down}
-                    format={formatBytes}
-                  />{" "}
-                  累计
-                </>
+                "不限流量"
               )
             }
           />
@@ -730,6 +794,24 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
             label="流量"
             percent={m.limited ? m.trafficPct : 0}
             highlight={m.limited}
+            valueNode={
+              m.limited ? undefined : (
+                <AnimatedNumber
+                  value={node.net_total_up + node.net_total_down}
+                  format={formatBytesCompact}
+                  className="text-[12px] font-semibold text-fg tabular-nums"
+                />
+              )
+            }
+            customBar={
+              m.limited ? undefined : (
+                <TrafficSplitBar
+                  upBytes={node.net_total_up}
+                  downBytes={node.net_total_down}
+                  heightClass="mt-1 h-[4px]"
+                />
+              )
+            }
             sub={
               m.limited ? (
                 <>
@@ -737,19 +819,13 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
                   {formatBytesCompact(node.traffic_limit)}
                 </>
               ) : (
-                <>
-                  <AnimatedNumber
-                    value={node.net_total_up + node.net_total_down}
-                    format={formatBytesCompact}
-                  />{" "}
-                  累计
-                </>
+                "不限流量"
               )
             }
             title={
               m.limited
                 ? `${formatBytes(m.trafficUsed)} / ${formatBytes(node.traffic_limit)}`
-                : `累计 ${formatBytes(node.net_total_up + node.net_total_down)}`
+                : `不限流量 · 累计 ${formatBytes(node.net_total_up + node.net_total_down)}（↑ ${formatBytes(node.net_total_up)} / ↓ ${formatBytes(node.net_total_down)}）`
             }
           />
         </div>
