@@ -187,12 +187,12 @@ function buildElevatedArc(
   const toVec = toUnitSphere(toCoord[0], toCoord[1]);
   const planeNormal = normalize(cross(fromVec, toVec));
 
-  // Short-range arcs get a graceful minimum bridge lift so they read clearly on the sphere
+  // Short-range arcs get a graceful minimum bridge lift; cap long trans-polar lift so arcs stay inside canvas
   const baseLift =
     dist < NEAR_DIST_RAD
-      ? Math.max(0.082, 0.068 + dist * 0.16)
-      : Math.min(0.25, 0.062 + dist * 0.115);
-  const liftBonus = Math.abs(fanOffset) * 0.022;
+      ? Math.max(0.078, 0.064 + dist * 0.14)
+      : Math.min(0.195, 0.056 + dist * 0.092);
+  const liftBonus = Math.abs(fanOffset) * 0.016;
   const maxLift = baseLift + liftBonus;
 
   // Lateral bowing fans parallel arcs cleanly apart while pinning true endpoints
@@ -515,6 +515,8 @@ export function OrbitGlobe() {
     const arcX = new Float32Array(ARC_STEPS + 1);
     const arcY = new Float32Array(ARC_STEPS + 1);
     const arcZ = new Float32Array(ARC_STEPS + 1);
+    const arcR2 = new Float32Array(ARC_STEPS + 1);
+    const arcVis = new Uint8Array(ARC_STEPS + 1);
 
     let cachedShellKey = "";
     let cachedBaseKey = "";
@@ -728,8 +730,8 @@ export function OrbitGlobe() {
       }
 
       const cx = width * 0.5;
-      const cy = height * 0.51;
-      const baseRadius = Math.min(width * 0.41, height * 0.435);
+      const cy = height * 0.515;
+      const baseRadius = Math.min(width * 0.4, height * 0.385);
       const radius = baseRadius * zoomRef.current;
       const rot = rotationRef.current;
 
@@ -795,6 +797,17 @@ export function OrbitGlobe() {
         const isFocusedArc = !focusId || arc.nodeUuid === focusId;
         const samples = arc.samples;
 
+        // True 3D orthographic sphere occlusion: a point is hidden ONLY when behind the sphere (z2 < 0)
+        // AND its projected radial distance falls inside the planet disk (r2 < 0.992).
+        const LIMB_R2 = 0.992;
+        const limbFrac = (i0: number, i1: number): number => {
+          const d0 = arcR2[i0] - LIMB_R2;
+          const d1 = arcR2[i1] - LIMB_R2;
+          const denom = d0 - d1;
+          if (Math.abs(denom) < 1e-6) return 0.5;
+          return Math.max(0, Math.min(1, d0 / denom));
+        };
+
         let anyVisible = false;
         for (let i = 0; i <= ARC_STEPS; i++) {
           const base = i * 4;
@@ -808,11 +821,17 @@ export function OrbitGlobe() {
           const y2 = uy * cosLat + z1 * sinLat;
           const z2 = z1 * cosLat - uy * sinLat;
 
-          const s = radius * elev;
-          arcX[i] = cx + s * x1;
-          arcY[i] = cy - s * y2;
+          const px = x1 * elev;
+          const py = y2 * elev;
+          const r2 = px * px + py * py;
+          const visible = z2 >= 0 || r2 >= LIMB_R2;
+
+          arcX[i] = cx + radius * px;
+          arcY[i] = cy - radius * py;
           arcZ[i] = z2;
-          if (z2 > -0.05) anyVisible = true;
+          arcR2[i] = r2;
+          arcVis[i] = visible ? 1 : 0;
+          if (visible) anyVisible = true;
         }
 
         if (!anyVisible) continue;
@@ -822,12 +841,28 @@ export function OrbitGlobe() {
         ctx.beginPath();
         let drawing = false;
         for (let i = 0; i <= ARC_STEPS; i++) {
-          if (arcZ[i] < -0.04) {
-            drawing = false;
+          if (!arcVis[i]) {
+            if (drawing && i > 0) {
+              const f = limbFrac(i - 1, i);
+              ctx.lineTo(
+                arcX[i - 1] + (arcX[i] - arcX[i - 1]) * f,
+                arcY[i - 1] + (arcY[i] - arcY[i - 1]) * f
+              );
+              drawing = false;
+            }
             continue;
           }
           if (!drawing) {
-            ctx.moveTo(arcX[i], arcY[i]);
+            if (i > 0 && !arcVis[i - 1]) {
+              const f = limbFrac(i - 1, i);
+              ctx.moveTo(
+                arcX[i - 1] + (arcX[i] - arcX[i - 1]) * f,
+                arcY[i - 1] + (arcY[i] - arcY[i - 1]) * f
+              );
+              ctx.lineTo(arcX[i], arcY[i]);
+            } else {
+              ctx.moveTo(arcX[i], arcY[i]);
+            }
             drawing = true;
           } else {
             ctx.lineTo(arcX[i], arcY[i]);
@@ -854,7 +889,7 @@ export function OrbitGlobe() {
               ? 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(t * 7.5 + arc.phaseOffset * 12))
               : 1;
 
-          const sampleAt = (u: number): [number, number, number] => {
+          const sampleAt = (u: number): [number, number, number, boolean] => {
             const wrapped = arc.isLocalLoop
               ? ((u % 1) + 1) % 1
               : u < 0
@@ -866,64 +901,71 @@ export function OrbitGlobe() {
             const i0 = Math.floor(fIdx);
             const i1 = i0 < ARC_STEPS ? i0 + 1 : ARC_STEPS;
             const frac = fIdx - i0;
-            return [
-              arcX[i0] + (arcX[i1] - arcX[i0]) * frac,
-              arcY[i0] + (arcY[i1] - arcY[i0]) * frac,
-              arcZ[i0] + (arcZ[i1] - arcZ[i0]) * frac,
-            ];
+            const sx = arcX[i0] + (arcX[i1] - arcX[i0]) * frac;
+            const sy = arcY[i0] + (arcY[i1] - arcY[i0]) * frac;
+            const sz = arcZ[i0] + (arcZ[i1] - arcZ[i0]) * frac;
+            const sr2 = arcR2[i0] + (arcR2[i1] - arcR2[i0]) * frac;
+            return [sx, sy, sz, sz >= 0 || sr2 >= LIMB_R2];
           };
 
           for (let seg = 0; seg < TRAIL_SEGMENTS; seg++) {
             const u0 = headProgress - ((seg + 1) / TRAIL_SEGMENTS) * trailSpan;
             const u1 = headProgress - (seg / TRAIL_SEGMENTS) * trailSpan;
             if (!arc.isLocalLoop && u1 <= 0) continue;
-            const [x0, y0, z0] = sampleAt(arc.isLocalLoop ? u0 : Math.max(0, u0));
-            const [x1, y1, z1] = sampleAt(u1);
-            if (z0 < -0.02 || z1 < -0.02) continue;
+            const [x0, y0, z0, v0] = sampleAt(arc.isLocalLoop ? u0 : Math.max(0, u0));
+            const [x1, y1, z1, v1] = sampleAt(u1);
+            if (!v0 || !v1) continue;
 
+            const depthDim = z0 < 0 || z1 < 0 ? 0.78 : 1;
             const fade = 1 - seg / TRAIL_SEGMENTS;
             ctx.beginPath();
             ctx.moveTo(x0, y0);
             ctx.lineTo(x1, y1);
             ctx.strokeStyle = arcColor;
-            ctx.globalAlpha = fade * fade * (focusId ? 0.92 : 0.65) * lossPulse;
+            ctx.globalAlpha = fade * fade * (focusId ? 0.92 : 0.65) * lossPulse * depthDim;
             ctx.lineWidth = (focusId ? 2.4 : 1.75) * (0.3 + 0.7 * fade);
             ctx.stroke();
           }
 
-          const [hx, hy, hz] = sampleAt(headProgress);
-          if (hz > -0.02) {
+          const [hx, hy, hz, hVis] = sampleAt(headProgress);
+          if (hVis) {
+            const depthDim = hz < 0 ? 0.8 : 1;
             ctx.beginPath();
             ctx.arc(hx, hy, focusId ? 4.8 : 3.4, 0, Math.PI * 2);
             ctx.fillStyle = arcColor;
-            ctx.globalAlpha = (focusId ? 0.28 : 0.18) * lossPulse;
+            ctx.globalAlpha = (focusId ? 0.28 : 0.18) * lossPulse * depthDim;
             ctx.fill();
 
             ctx.beginPath();
             ctx.arc(hx, hy, focusId ? 1.9 : 1.4, 0, Math.PI * 2);
             ctx.fillStyle = dark ? "#ffffff" : arcColor;
-            ctx.globalAlpha = (focusId ? 0.98 : 0.85) * lossPulse;
+            ctx.globalAlpha = (focusId ? 0.98 : 0.85) * lossPulse * depthDim;
             ctx.fill();
           }
 
-          // Collect focused destination pill — fall back to last visible horizon point when target sits on far hemisphere
+          // Collect focused destination pill — anchor on exact planet horizon limb when target sits on far hemisphere
           if (focusId) {
-            let anchorIdx = arc.labelSampleIdx;
+            let anchorX = arcX[arc.labelSampleIdx];
+            let anchorY = arcY[arc.labelSampleIdx];
+            let hasAnchor = arcVis[arc.labelSampleIdx] === 1;
             let isHorizonAnchor = false;
-            if (arcZ[anchorIdx] <= 0.01) {
-              anchorIdx = -1;
+
+            if (!hasAnchor) {
               for (let i = ARC_STEPS; i >= 1; i--) {
-                if (arcZ[i] > -0.02) {
-                  anchorIdx = i;
+                if (!arcVis[i] && arcVis[i - 1]) {
+                  const f = limbFrac(i - 1, i);
+                  anchorX = arcX[i - 1] + (arcX[i] - arcX[i - 1]) * f;
+                  anchorY = arcY[i - 1] + (arcY[i] - arcY[i - 1]) * f;
+                  hasAnchor = true;
                   isHorizonAnchor = true;
                   break;
                 }
               }
             }
 
-            if (anchorIdx >= 0) {
-              const ax = arcX[anchorIdx];
-              const ay = arcY[anchorIdx];
+            if (hasAnchor) {
+              const ax = anchorX;
+              const ay = anchorY;
 
               if (!arc.isLocalLoop) {
                 ctx.beginPath();
