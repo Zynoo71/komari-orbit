@@ -1,5 +1,5 @@
 import { isMockMode } from "./api";
-import { convertNodeStatsToLiveStatus } from "./metrics";
+import { toLiveStatus } from "./live-status";
 import { createMockLiveMap } from "./mock-data";
 import type { LiveStatusMap, NodeStats } from "@/types/komari";
 
@@ -95,34 +95,18 @@ class LiveWebSocketClient {
           if (payload.status !== "success") return;
 
           const onlineSet = new Set(payload.data.online ?? []);
-          const map: LiveStatusMap = {};
-          for (const [uuid, stats] of Object.entries(payload.data.data ?? {})) {
-            map[uuid] = convertNodeStatsToLiveStatus(stats, onlineSet.has(uuid));
-          }
-          // Ensure nodes present in online list without data entry are still marked online
-          for (const uuid of onlineSet) {
-            if (!map[uuid]) {
-              map[uuid] = {
-                time: new Date().toISOString(),
-                cpu: 0,
-                ram: 0,
-                load: 0,
-                load5: 0,
-                load15: 0,
-                disk: 0,
-                net_in: 0,
-                net_out: 0,
-                net_total_up: 0,
-                net_total_down: 0,
-                process: 0,
-                connections: 0,
-                connections_udp: 0,
-                online: true,
-                uptime: 0,
-                message: "",
-              };
-            }
-          }
+          // Nodes listed online without a stats entry still get a (zeroed) live reading
+          const placeholder = { updated_at: new Date().toISOString() };
+          const statsByNode: Record<string, unknown> = {
+            ...Object.fromEntries([...onlineSet].map((uuid) => [uuid, placeholder])),
+            ...payload.data.data,
+          };
+          const map: LiveStatusMap = Object.fromEntries(
+            Object.entries(statsByNode).map(([uuid, stats]) => [
+              uuid,
+              toLiveStatus(stats, onlineSet.has(uuid)),
+            ])
+          );
           writeSessionLiveCache(map);
           this.emit(map);
         } catch (err) {

@@ -1,4 +1,4 @@
-import { convertNodeStatsToLiveStatus } from "./metrics";
+import { snapshotToLiveMap } from "./live-status";
 import {
   addMockAdminPingTask,
   createMockLoadHistory,
@@ -18,7 +18,6 @@ import type {
   LiveStatusMap,
   MetricDefinition,
   NodeData,
-  NodeStats,
   PingHistoryResponse,
   PingMetricStatsResponse,
   PublicInfo,
@@ -103,15 +102,7 @@ export async function fetchMetricDefinitions(): Promise<MetricDefinition[]> {
 export async function tryFetchLatestStatusSnapshot(): Promise<LiveStatusMap | null> {
   if (isMockMode()) return null;
   try {
-    const raw = await callRpc<Record<string, NodeStats & { online?: boolean }>>(
-      "common:getNodesLatestStatus"
-    );
-    if (!raw || typeof raw !== "object") return null;
-    const map: LiveStatusMap = {};
-    for (const [uuid, stats] of Object.entries(raw)) {
-      if (!stats || typeof stats !== "object") continue;
-      map[uuid] = convertNodeStatsToLiveStatus(stats, Boolean(stats.online));
-    }
+    const map = snapshotToLiveMap(await callRpc<unknown>("common:getNodesLatestStatus"));
     return Object.keys(map).length > 0 ? map : null;
   } catch {
     return null;

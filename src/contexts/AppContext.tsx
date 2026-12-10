@@ -34,6 +34,7 @@ import {
   mergeThemeSettings,
   resolveBackground,
 } from "@/lib/theme-settings";
+import { mergeFresher } from "@/lib/live-status";
 import { getLiveWebSocket, readSessionLiveCache } from "@/lib/websocket";
 import type {
   Appearance,
@@ -219,7 +220,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const applyLiveFrame = useCallback((frame: LiveStatusMap) => {
-    setLiveMap((prev) => ({ ...(prev ?? {}), ...frame }));
+    setLiveMap((prev) => mergeFresher(prev, frame));
     setLiveReady(true);
   }, []);
 
