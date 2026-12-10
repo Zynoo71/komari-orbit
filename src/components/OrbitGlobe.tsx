@@ -287,6 +287,7 @@ export function OrbitGlobe() {
     nodes,
     overview,
     pingBundles,
+    geoContext,
     resolvedTheme,
     settings,
     focusedNodeUuid,
@@ -310,7 +311,7 @@ export function OrbitGlobe() {
     const arcs: PrecomputedArc[] = [];
 
     for (const node of nodes) {
-      const geo = resolveNodeGeo(node);
+      const geo = resolveNodeGeo(node, geoContext);
       const originVec = toUnitSphere(geo.coord[0], geo.coord[1]);
       const bundle = pingBundles[node.uuid];
       const slots = bundle?.slots ?? [];
@@ -428,7 +429,7 @@ export function OrbitGlobe() {
     }
 
     return { globePoints: pts, precomputedArcs: arcs };
-  }, [nodes, pingBundles]);
+  }, [nodes, pingBundles, geoContext]);
 
   // Persistent Refs for smooth 60/120fps rendering without restarting RAF
   const isDarkRef = useRef(isDark);

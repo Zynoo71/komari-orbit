@@ -1,4 +1,4 @@
-import { resolveNodeGeo, resolvePingTargetGeo } from "./geo";
+import { EMPTY_GEO_CONTEXT, resolveNodeGeo, resolvePingTargetGeo, type GeoContext } from "./geo";
 import {
   getEffectiveThresholds,
   selectPingTasksForNode,
@@ -227,7 +227,8 @@ export function computeNodePingBundle(
   config: OrbitPingConfig,
   defaultHub: string,
   loading: boolean,
-  allNodes: Pick<NodeData, "uuid" | "name" | "region" | "group" | "tags">[] = []
+  allNodes: Pick<NodeData, "uuid" | "name" | "region" | "group" | "tags">[] = [],
+  geoContext: GeoContext = EMPTY_GEO_CONTEXT
 ): NodePingBundle {
   if (!history) {
     return {
@@ -298,13 +299,13 @@ export function computeNodePingBundle(
 
     const targetKind: "external" | "node" = peerNode ? "node" : "external";
     const geo = peerNode
-      ? resolveNodeGeo(peerNode)
+      ? resolveNodeGeo(peerNode, geoContext)
       : resolvePingTargetGeo({
           taskName: plan.task.name,
           explicitGeo: plan.targetGeo,
           labelHint: plan.label,
           defaultHub,
-        });
+        }, geoContext);
 
     return {
       taskId: plan.task.id,

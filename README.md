@@ -36,6 +36,7 @@ Upload the zip in Komari Admin: **Theme -> Upload ZIP -> Enable**.
 
 Each node is placed on the globe by the first rule that matches:
 
+0. A stored position in theme setting **Node Positions** (`nodeGeoJson`) — set by hand, or by IP auto-locate
 1. A city in the node **name** (`US-LAX-01`, `Tokyo-2`, `aws us-west-2`)
 2. A city in its **tags** (`Oregon;IPv6`)
 3. A city in its **group**
@@ -45,6 +46,13 @@ Each node is placed on the globe by the first rule that matches:
 City names are recognised in English, Chinese and as IATA codes. A city in the
 same country as the node's flag is preferred when several match. The city table
 lives in `src/lib/geo/places.ts`.
+
+**IP auto-locate** (theme setting `ipGeoAutoLocate`, off by default): when an admin
+opens the theme, IPs of nodes without a stored position are looked up once via
+`get.geojs.io`. Only answers with a city and ≤100 km accuracy are kept, rounded to
+0.1°, and saved to `nodeGeoJson` on the Komari server. IPs are never stored, and
+visitors never make lookups. Existing positions are never overwritten — delete an
+entry to have it re-located.
 
 ## Compatibility
 

@@ -19,6 +19,8 @@ const DEFAULT_SETTINGS: ResolvedThemeSettings = {
   showGlobe: true,
   globeAutoRotate: true,
   globeDefaultHub: "上海",
+  ipGeoAutoLocate: false,
+  nodeGeoJson: "",
   pingWindowHours: 1,
   pingMetricMode: "latest",
   pingRulesJson: "",
@@ -81,6 +83,8 @@ export function mergeThemeSettings(raw?: RawThemeSettings | null): ResolvedTheme
       typeof raw.globeDefaultHub === "string" && raw.globeDefaultHub.trim()
         ? raw.globeDefaultHub.trim()
         : DEFAULT_SETTINGS.globeDefaultHub,
+    ipGeoAutoLocate: parseBool(raw.ipGeoAutoLocate, DEFAULT_SETTINGS.ipGeoAutoLocate),
+    nodeGeoJson: typeof raw.nodeGeoJson === "string" ? raw.nodeGeoJson.trim() : "",
     pingWindowHours: parseHours(raw.pingWindowHours, DEFAULT_SETTINGS.pingWindowHours),
     pingMetricMode: parseMetricMode(raw.pingMetricMode, DEFAULT_SETTINGS.pingMetricMode),
     pingRulesJson:

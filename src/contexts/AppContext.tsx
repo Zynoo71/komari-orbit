@@ -35,6 +35,8 @@ import {
   resolveBackground,
 } from "@/lib/theme-settings";
 import { mergeFresher } from "@/lib/live-status";
+import type { GeoContext } from "@/lib/geo";
+import { useNodeGeo, type ThemeSettingsPatcher } from "./useNodeGeo";
 import { getLiveWebSocket, readSessionLiveCache } from "@/lib/websocket";
 import type {
   Appearance,
@@ -47,6 +49,7 @@ import type {
   PingHistoryResponse,
   PingMetricTaskStats,
   PublicInfo,
+  RawThemeSettings,
   ResolvedThemeSettings,
   Route,
 } from "@/types/komari";
@@ -78,6 +81,8 @@ interface AppContextValue {
   resetLocalPingConfig: () => void;
   savePingConfigToServer: () => Promise<void>;
   pingBundles: Record<string, NodePingBundle>;
+  /** Node positions from theme_settings, for resolveNodeGeo */
+  geoContext: GeoContext;
   pingRefreshNonce: number;
   refreshPingForNode: (nodeUuid?: string) => Promise<void>;
   appearance: Appearance;
@@ -185,27 +190,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     saveLocalPingConfig(null);
   }, []);
 
+  /**
+   * Read-modify-write of theme_settings on the Komari server. Always merges into
+   * the server's latest copy so independent saves (ping config, node positions,
+   * Komari's own settings page) never clobber each other.
+   */
+  const patchThemeSettings = useCallback<ThemeSettingsPatcher>(async (patch) => {
+    const latest: RawThemeSettings = (await fetchPublicInfo()).theme_settings ?? {};
+    const next = { ...latest, ...patch(latest) };
+    await saveThemeSettingsToServer("orbit", next);
+    setPublicInfo((prev) => (prev ? { ...prev, theme_settings: next } : prev));
+  }, []);
+
   const savePingConfigToServer = useCallback(async () => {
     setSavingPingConfig(true);
     try {
-      const nextThemeSettings = {
-        ...(publicInfo?.theme_settings ?? {}),
+      await patchThemeSettings(() => ({
         pingWindowHours: String(pingConfig.windowHours),
         pingMetricMode: pingConfig.metricMode,
         pingRulesJson: JSON.stringify(pingConfig),
-      };
-      await saveThemeSettingsToServer("orbit", nextThemeSettings);
-      setPublicInfo((prev) =>
-        prev
-          ? { ...prev, theme_settings: nextThemeSettings }
-          : prev
-      );
+      }));
       setLocalPingConfig(null);
       saveLocalPingConfig(null);
     } finally {
       setSavingPingConfig(false);
     }
-  }, [publicInfo, pingConfig]);
+  }, [patchThemeSettings, pingConfig]);
 
   const resolvedTheme: "light" | "dark" =
     appearance === "system" ? (systemDark ? "dark" : "light") : appearance;
@@ -452,6 +462,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [pingConfig.windowHours, pingRetentionHours, rawNodes]
   );
 
+  const nodeUuids = useMemo(() => rawNodes.map((node) => node.uuid), [rawNodes]);
+  const geoContext = useNodeGeo({
+    nodeUuids,
+    nodeGeoJson: settings.nodeGeoJson,
+    autoLocate: isAdmin && !mockActive && settings.ipGeoAutoLocate,
+    patchThemeSettings,
+  });
+
   // Recompute resolved ping slots (max 3 per node) immediately when config changes
   const pingBundles = useMemo(() => {
     const out: Record<string, NodePingBundle> = {};
@@ -465,11 +483,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pingConfig,
         settings.globeDefaultHub,
         pingLoadingSet.has(node.uuid) && !cached,
-        nodes
+        nodes,
+        geoContext
       );
     }
     return out;
-  }, [nodes, rawPingMap, pingConfig, settings.globeDefaultHub, pingLoadingSet]);
+  }, [nodes, rawPingMap, pingConfig, settings.globeDefaultHub, pingLoadingSet, geoContext]);
 
   const goHome = useCallback(() => {
     pushRoute({ name: "home" });
@@ -509,6 +528,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     resetLocalPingConfig,
     savePingConfigToServer,
     pingBundles,
+    geoContext,
     pingRefreshNonce,
     refreshPingForNode,
     appearance,

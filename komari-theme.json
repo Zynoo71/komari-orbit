@@ -120,6 +120,32 @@
         }
       },
       {
+        "key": "ipGeoAutoLocate",
+        "name": {
+          "zh-CN": "按 IP 自动定位节点城市",
+          "en": "Auto-locate Nodes by IP"
+        },
+        "type": "switch",
+        "default": false,
+        "help": {
+          "zh-CN": "开启后，管理员打开主题页面时会把尚未定位的节点 IP 发送给 geojs.io 查询城市，仅将城市级坐标保存到下方「节点坐标」，IP 不会被保存或公开。访客不会发起任何查询。",
+          "en": "When on, an admin visiting the theme sends IPs of not-yet-located nodes to geojs.io; only a city-level position is saved below. IPs are never stored or exposed. Visitors make no lookups."
+        }
+      },
+      {
+        "key": "nodeGeoJson",
+        "name": {
+          "zh-CN": "节点坐标（JSON）",
+          "en": "Node Positions (JSON)"
+        },
+        "type": "string",
+        "default": "",
+        "help": {
+          "zh-CN": "由 IP 自动定位写入，也可手动编辑：{\"version\":1,\"nodes\":{\"<节点UUID>\":{\"label\":\"洛杉矶\",\"coord\":[-118.2,34.1],\"source\":\"manual\",\"at\":\"\"}}}。优先级高于节点名/标签匹配。",
+          "en": "Written by IP auto-locate, or edit by hand. Takes priority over name/tag matching."
+        }
+      },
+      {
         "name": {
           "zh-CN": "延迟与丢包检测（单机最多 3 条）",
           "en": "Ping & Loss Monitoring (Max 3 per Node)"
