@@ -31,6 +31,8 @@ export interface RawThemeSettings {
   showGlobe?: boolean;
   globeAutoRotate?: boolean;
   globeDefaultHub?: string;
+  ipGeoAutoLocate?: boolean;
+  nodeGeoJson?: string;
   pingWindowHours?: number | string;
   pingMetricMode?: PingMetricMode;
   pingRulesJson?: string;
@@ -47,6 +49,8 @@ export interface ResolvedThemeSettings {
   showGlobe: boolean;
   globeAutoRotate: boolean;
   globeDefaultHub: string;
+  ipGeoAutoLocate: boolean;
+  nodeGeoJson: string;
   pingWindowHours: number;
   pingMetricMode: PingMetricMode;
   pingRulesJson: string;

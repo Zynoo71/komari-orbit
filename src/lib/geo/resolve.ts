@@ -1,5 +1,6 @@
 import { getRegionCode } from "../region";
 import { countryHub, matchCity, matchCountry, matchPlace, type GeoMatcher, type GeoPoint } from "./matcher";
+import type { NodeGeoOverrides } from "./overrides";
 
 /**
  * Resolution flow: an ordered list of resolvers, first hit wins.
@@ -8,6 +9,8 @@ import { countryHub, matchCity, matchCountry, matchPlace, type GeoMatcher, type 
  */
 
 export type GeoSource =
+  | "ip"
+  | "manual"
   | "name"
   | "tags"
   | "group"
@@ -26,19 +29,28 @@ export interface ResolvedGeo extends GeoPoint {
   matched?: string;
 }
 
-type ResolverHit = GeoPoint & { matched?: string };
+/** Data a resolver may consult besides the subject itself */
+export interface GeoContext {
+  /** Admin-set / IP-located positions from theme_settings, by node uuid */
+  overrides: NodeGeoOverrides;
+}
+
+export const EMPTY_GEO_CONTEXT: GeoContext = { overrides: {} };
+
+/** A hit may name its own source (an override knows whether it came from IP or by hand) */
+type ResolverHit = GeoPoint & { matched?: string; source?: GeoSource };
 
 interface GeoResolver<S> {
   source: GeoSource;
-  resolve: (subject: S) => ResolverHit | null;
+  resolve: (subject: S, ctx: GeoContext) => ResolverHit | null;
 }
 
 const FALLBACK: GeoPoint = { label: "未知", coord: [114.17, 22.32] };
 
-function runResolvers<S>(resolvers: readonly GeoResolver<S>[], subject: S): ResolvedGeo {
+function runResolvers<S>(resolvers: readonly GeoResolver<S>[], subject: S, ctx: GeoContext): ResolvedGeo {
   for (const { source, resolve } of resolvers) {
-    const hit = resolve(subject);
-    if (hit) return { label: hit.label, coord: hit.coord, matched: hit.matched, source };
+    const hit = resolve(subject, ctx);
+    if (hit) return { label: hit.label, coord: hit.coord, matched: hit.matched, source: hit.source ?? source };
   }
   return { ...FALLBACK, source: "fallback" };
 }
@@ -54,6 +66,7 @@ const textResolver =
 // ── nodes ──────────────────────────────────────────────────────
 
 export interface NodeGeoSubject {
+  uuid: string;
   name: string;
   region: string;
   group?: string;
@@ -64,6 +77,7 @@ export interface NodeGeoSubject {
 const cityIn = textResolver<NodeGeoSubject>(matchCity, (node) => getRegionCode(node.region));
 
 const NODE_RESOLVERS: readonly GeoResolver<NodeGeoSubject>[] = [
+  { source: "manual", resolve: (node, ctx) => ctx.overrides[node.uuid] ?? null },
   cityIn("name", (node) => node.name),
   cityIn("tags", (node) => node.tags),
   cityIn("group", (node) => node.group),
@@ -71,8 +85,8 @@ const NODE_RESOLVERS: readonly GeoResolver<NodeGeoSubject>[] = [
   { source: "country", resolve: (node) => matchCountry([node.name, node.tags, node.group].join(" ")) },
 ];
 
-export const resolveNodeGeo = (node: NodeGeoSubject): ResolvedGeo =>
-  runResolvers(NODE_RESOLVERS, node);
+export const resolveNodeGeo = (node: NodeGeoSubject, ctx: GeoContext = EMPTY_GEO_CONTEXT): ResolvedGeo =>
+  runResolvers(NODE_RESOLVERS, node, ctx);
 
 // ── ping targets ───────────────────────────────────────────────
 
@@ -93,5 +107,5 @@ const PING_TARGET_RESOLVERS: readonly GeoResolver<PingTargetGeoSubject>[] = [
   placeIn("default", (target) => target.defaultHub),
 ];
 
-export const resolvePingTargetGeo = (target: PingTargetGeoSubject): ResolvedGeo =>
-  runResolvers(PING_TARGET_RESOLVERS, target);
+export const resolvePingTargetGeo = (target: PingTargetGeoSubject, ctx: GeoContext = EMPTY_GEO_CONTEXT): ResolvedGeo =>
+  runResolvers(PING_TARGET_RESOLVERS, target, ctx);
