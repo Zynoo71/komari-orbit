@@ -76,12 +76,21 @@ export function resolveRegion(region?: string | null): RegionInfo | null {
   return null;
 }
 
+const REGIONAL_INDICATOR_A = 0x1f1e6;
+
+/** 🇲🇽 → "MX": each regional indicator symbol maps onto a letter A–Z */
+const flagToCode = (flag: string): string =>
+  String.fromCharCode(...[...flag].map((ch) => ch.codePointAt(0)! - REGIONAL_INDICATOR_A + 65));
+
+const codeFromFlag = (region: string): string | undefined =>
+  region.match(REGION_FLAG_REGEX)?.map(flagToCode)[0];
+
+const codeFromText = (region: string): string | undefined =>
+  /^[a-z]{2}$/i.test(region) ? region.toUpperCase() : undefined;
+
 export function getRegionCode(region?: string | null): string {
-  const info = resolveRegion(region);
-  if (info) return info.code;
   const trimmed = region?.trim() ?? "";
-  if (/^[a-z]{2}$/i.test(trimmed)) return trimmed.toUpperCase();
-  return "";
+  return resolveRegion(trimmed)?.code ?? codeFromFlag(trimmed) ?? codeFromText(trimmed) ?? "";
 }
 
 export function getRegionEmoji(region?: string | null): string {

@@ -299,7 +299,12 @@ export function computeNodePingBundle(
     const targetKind: "external" | "node" = peerNode ? "node" : "external";
     const geo = peerNode
       ? resolveNodeGeo(peerNode)
-      : resolvePingTargetGeo(plan.task.name, plan.targetGeo, defaultHub, plan.label);
+      : resolvePingTargetGeo({
+          taskName: plan.task.name,
+          explicitGeo: plan.targetGeo,
+          labelHint: plan.label,
+          defaultHub,
+        });
 
     return {
       taskId: plan.task.id,
