@@ -32,6 +32,20 @@ Outputs:
 
 Upload the zip in Komari Admin: **Theme -> Upload ZIP -> Enable**.
 
+## Node Positioning
+
+Each node is placed on the globe by the first rule that matches:
+
+1. A city in the node **name** (`US-LAX-01`, `Tokyo-2`, `aws us-west-2`)
+2. A city in its **tags** (`Oregon;IPv6`)
+3. A city in its **group**
+4. The default city of its **region flag** (🇺🇸 → Los Angeles)
+5. A country name in name / tags / group
+
+City names are recognised in English, Chinese and as IATA codes. A city in the
+same country as the node's flag is preferred when several match. The city table
+lives in `src/lib/geo/places.ts`.
+
 ## Compatibility
 
 - Target Komari version: **1.3.0+**

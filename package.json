@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "test": "bun test",
     "build:only": "vite build",
     "package": "bun scripts/package-theme.ts",
     "build": "bun run typecheck && bun run build:only && bun run package",
