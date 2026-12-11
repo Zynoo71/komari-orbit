@@ -697,6 +697,16 @@ export function OrbitGlobe() {
     let lastDrawNow = 0;
     let frameCostEma = 0;
     let ecoPacing = false;
+    // Window without focus (e.g. a wallboard on a second screen) cruises at eco rate
+    let windowFocused = document.hasFocus();
+    const onWindowFocus = () => {
+      windowFocused = true;
+    };
+    const onWindowBlur = () => {
+      windowFocused = false;
+    };
+    window.addEventListener("focus", onWindowFocus);
+    window.addEventListener("blur", onWindowBlur);
     let tabVisible = document.visibilityState === "visible";
     let inViewport = true;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -736,7 +746,7 @@ export function OrbitGlobe() {
       if (!tabVisible || !inViewport) return;
 
       // Adaptive frame pacing: native refresh while dragging/gliding/focus-spinning,
-      // vsync-aligned 60fps cruise (30fps eco on slow devices / reduced motion).
+      // vsync-aligned 60fps cruise (30fps eco on slow devices / reduced motion / unfocused window).
       const velNow = velocityRef.current;
       const targetRotNow = targetRotationRef.current;
       const focusDelta = targetRotNow
@@ -750,7 +760,8 @@ export function OrbitGlobe() {
         focusDelta > 0.25 ||
         zoomDelta > 0.004;
 
-      const cruiseMs = ecoPacing || reducedMotion ? ECO_FRAME_MS : CRUISE_FRAME_MS;
+      const cruiseMs =
+        ecoPacing || reducedMotion || !windowFocused ? ECO_FRAME_MS : CRUISE_FRAME_MS;
       if (
         !isHighMotion &&
         lastDrawNow > 0 &&
@@ -1288,6 +1299,8 @@ export function OrbitGlobe() {
     return () => {
       stopLoop();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onWindowFocus);
+      window.removeEventListener("blur", onWindowBlur);
       io.disconnect();
       ro.disconnect();
     };
