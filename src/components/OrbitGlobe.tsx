@@ -1,11 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  geoDistance,
-  geoGraticule,
-  geoInterpolate,
-  geoOrthographic,
-  geoPath,
-} from "d3-geo";
+import { geoDistance, geoGraticule, geoInterpolate } from "d3-geo";
 import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import worldAtlas from "world-atlas/land-110m.json";
@@ -27,15 +21,31 @@ import {
 } from "@/lib/format";
 import { resolveNodeGeo } from "@/lib/geo";
 import { healthLevelToHex } from "@/lib/ping-stats";
+import {
+  buildSphereRings,
+  createSphereTracer,
+  geometryRings,
+  makeSphereView,
+  type SphereView,
+} from "@/lib/sphere-rings";
 import type { DisplayNode, ResolvedPingSlot } from "@/types/komari";
 import { AnimatedNumber } from "./AnimatedNumber";
 
 const fmtInt = (v: number) => String(Math.max(0, Math.round(v)));
 
 const DEG = Math.PI / 180;
-const ARC_STEPS = 48;
-const TRAIL_SEGMENTS = 5;
-const CRUISE_FRAME_MS = 40; // ~25fps calm cruise; instant 60/120fps during drag/glide/focus
+const ARC_STEPS = 64;
+/** Samples along each comet tail ribbon */
+const TRAIL_POINTS = 14;
+/** Cruise cap ~60fps (also on 120Hz ProMotion); drag/glide/focus run at native refresh */
+const CRUISE_FRAME_MS = 1000 / 60;
+/** Eco fallback once measured frame cost says the device is struggling */
+const ECO_FRAME_MS = 1000 / 30;
+/** rAF timestamps jitter around vsync; slack keeps the cap phase-locked to the display */
+const FRAME_SLACK_MS = 3;
+/** Main-thread frame cost (EMA, ms) to enter / leave eco pacing */
+const ECO_ENTER_MS = 6;
+const ECO_EXIT_MS = 3;
 const MAX_DPR = 2; // Keep integer 2x Retina ratio so 10px canvas labels stay razor-sharp
 /** < ~100 km on Earth radius (6371km) -> render as local orbital pulse loop */
 const LOCAL_DIST_RAD = 0.016;
@@ -101,8 +111,35 @@ const landFeature = feature(
   (worldAtlas as unknown as Topology<{ land: GeometryCollection }>).objects.land
 );
 
-// 20-degree graticule halves projection vertices while looking cleaner on compact globes
-const graticule = geoGraticule().step([20, 20])();
+// 20-degree graticule halves projection vertices while looking cleaner on compact globes.
+// Meridians stop at ±80°: hairlines blend per segment, so 18 lines meeting at the pole would stack into a bright star.
+const graticule = geoGraticule()
+  .step([20, 20])
+  .extentMajor([
+    [-180, -80],
+    [180, 80],
+  ])();
+
+// Packed once; every frame only rotates unit vectors (same transform as arcs & beacons)
+const landTracer = createSphereTracer(
+  buildSphereRings(
+    landFeature.features.flatMap((f) => (f.geometry ? geometryRings(f.geometry) : [])),
+    true
+  )
+);
+const graticuleTracer = createSphereTracer(buildSphereRings(geometryRings(graticule), false));
+
+const rgbCache = new Map<string, string>();
+/** "#rrggbb" -> "r, g, b" for gradient stops */
+function hexToRgbTriplet(hex: string): string {
+  let rgb = rgbCache.get(hex);
+  if (!rgb) {
+    const v = parseInt(hex.slice(1), 16);
+    rgb = `${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}`;
+    rgbCache.set(hex, rgb);
+  }
+  return rgb;
+}
 
 function toUnitSphere(lonDeg: number, latDeg: number): Vec3 {
   const lon = lonDeg * DEG;
@@ -509,21 +546,55 @@ export function OrbitGlobe() {
     const shellCanvas = document.createElement("canvas");
     const shellCtx = shellCanvas.getContext("2d", { alpha: true });
 
-    // Layer 2 (baseCanvas): shell + rotated graticule & land (rebuilt only when angle/zoom changes)
+    // Layer 2 (baseCanvas): shell + graticule & land baked while the globe rests.
+    // While it spins the land is drawn straight onto the main canvas (one less full-canvas copy).
     const baseCanvas = document.createElement("canvas");
     const baseCtx = baseCanvas.getContext("2d", { alpha: true });
 
-    const mapProjection = geoOrthographic().clipAngle(90).precision(0.65);
-    const mapPath = geoPath(mapProjection, baseCtx ?? ctx);
+    /**
+     * Graticule + land in CSS px (caller applies the dpr transform).
+     * Strokes are exactly one device pixel wide, which hits Skia's hairline fast path
+     * (~6x cheaper than 0.72px strokes on 5k coastline vertices); alpha is scaled by the
+     * old width so the ink weight on screen is unchanged.
+     */
+    const drawLandLayer = (target: CanvasRenderingContext2D, view: SphereView, dark: boolean) => {
+      const hairline = 1 / dpr;
+      target.lineWidth = hairline;
+
+      target.beginPath();
+      graticuleTracer.trace(target, view, "stroke");
+      target.strokeStyle = dark
+        ? `rgba(255, 255, 255, ${Math.min(1, 0.05 * 0.6 * dpr)})`
+        : `rgba(15, 23, 42, ${Math.min(1, 0.055 * 0.6 * dpr)})`;
+      target.stroke();
+
+      target.beginPath();
+      landTracer.trace(target, view, "fill");
+      target.fillStyle = dark
+        ? "rgba(226, 232, 240, 0.08)"
+        : "rgba(15, 23, 42, 0.075)";
+      target.fill();
+
+      target.beginPath();
+      landTracer.trace(target, view, "stroke");
+      target.strokeStyle = dark
+        ? `rgba(203, 213, 225, ${Math.min(1, 0.24 * 0.72 * dpr)})`
+        : `rgba(15, 23, 42, ${Math.min(1, 0.2 * 0.72 * dpr)})`;
+      target.stroke();
+    };
 
     const arcX = new Float32Array(ARC_STEPS + 1);
     const arcY = new Float32Array(ARC_STEPS + 1);
     const arcZ = new Float32Array(ARC_STEPS + 1);
     const arcR2 = new Float32Array(ARC_STEPS + 1);
     const arcVis = new Uint8Array(ARC_STEPS + 1);
+    const trailX = new Float32Array(TRAIL_POINTS);
+    const trailY = new Float32Array(TRAIL_POINTS);
+    const trailT = new Float32Array(TRAIL_POINTS);
 
     let cachedShellKey = "";
     let cachedBaseKey = "";
+    let prevBaseKey = "";
 
     const ensureShellLayer = (cx: number, cy: number, radius: number, dark: boolean) => {
       if (!shellCtx) return;
@@ -624,6 +695,8 @@ export function OrbitGlobe() {
 
     let lastNow = performance.now();
     let lastDrawNow = 0;
+    let frameCostEma = 0;
+    let ecoPacing = false;
     let tabVisible = document.visibilityState === "visible";
     let inViewport = true;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -662,8 +735,8 @@ export function OrbitGlobe() {
       rafId = 0;
       if (!tabVisible || !inViewport) return;
 
-      // Adaptive frame pacing: full 60/120fps when dragging/gliding/focus-spinning,
-      // calm 30fps during steady cruise to save substantial CPU/GPU power.
+      // Adaptive frame pacing: native refresh while dragging/gliding/focus-spinning,
+      // vsync-aligned 60fps cruise (30fps eco on slow devices / reduced motion).
       const velNow = velocityRef.current;
       const targetRotNow = targetRotationRef.current;
       const focusDelta = targetRotNow
@@ -677,11 +750,17 @@ export function OrbitGlobe() {
         focusDelta > 0.25 ||
         zoomDelta > 0.004;
 
-      if (!isHighMotion && lastDrawNow > 0 && nowMs - lastDrawNow < CRUISE_FRAME_MS) {
+      const cruiseMs = ecoPacing || reducedMotion ? ECO_FRAME_MS : CRUISE_FRAME_MS;
+      if (
+        !isHighMotion &&
+        lastDrawNow > 0 &&
+        nowMs - lastDrawNow < cruiseMs - FRAME_SLACK_MS
+      ) {
         rafId = requestAnimationFrame(draw);
         return;
       }
       lastDrawNow = nowMs;
+      const frameStart = performance.now();
 
       const dt = Math.min(0.06, Math.max(0.001, (nowMs - lastNow) / 1000));
       lastNow = nowMs;
@@ -743,56 +822,33 @@ export function OrbitGlobe() {
       const labelBoundWidth = desktopSplit ? width * 0.54 : width;
       const rot = rotationRef.current;
 
-      // Rebuild rotated land layer ONLY when angle/zoom/theme changes (blits pre-rendered shellCanvas)
-      const baseKey = `${width}:${height}:${dpr}:${dark ? 1 : 0}:${Math.round(rot[0] * 16)}:${Math.round(rot[1] * 16)}:${Math.round(radius * 4)}`;
-      if (baseCtx && baseKey !== cachedBaseKey) {
-        cachedBaseKey = baseKey;
-        ensureShellLayer(cx, cy, radius, dark);
-        mapProjection.translate([cx, cy]).scale(radius).rotate(rot);
-
-        baseCtx.save();
-        baseCtx.scale(dpr, dpr);
-        baseCtx.clearRect(0, 0, width, height);
-
-        // Single texture copy for halo + sphere + rim glow
-        baseCtx.drawImage(shellCanvas, 0, 0, width, height);
-
-        baseCtx.beginPath();
-        mapPath(graticule);
-        baseCtx.strokeStyle = dark
-          ? "rgba(255, 255, 255, 0.05)"
-          : "rgba(15, 23, 42, 0.055)";
-        baseCtx.lineWidth = 0.6;
-        baseCtx.stroke();
-
-        baseCtx.beginPath();
-        mapPath(landFeature);
-        baseCtx.fillStyle = dark
-          ? "rgba(226, 232, 240, 0.08)"
-          : "rgba(15, 23, 42, 0.075)";
-        baseCtx.fill();
-        baseCtx.strokeStyle = dark
-          ? "rgba(203, 213, 225, 0.24)"
-          : "rgba(15, 23, 42, 0.2)";
-        baseCtx.lineWidth = 0.72;
-        baseCtx.stroke();
-
-        baseCtx.restore();
-      }
-
-      const rLon = rot[0] * DEG;
-      const rLat = rot[1] * DEG;
-      const cosLon = Math.cos(rLon);
-      const sinLon = Math.sin(rLon);
-      const cosLat = Math.cos(rLat);
-      const sinLat = Math.sin(rLat);
+      const view = makeSphereView(rot[0], rot[1], cx, cy, radius);
+      const { cosLon, sinLon, cosLat, sinLat } = view;
+      ensureShellLayer(cx, cy, radius, dark);
 
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, width, height);
 
-      // Blit cached static globe base in a single fast drawImage call
-      ctx.drawImage(baseCanvas, 0, 0, width, height);
+      // Globe at rest (hover, reduced motion, settled focus): bake land once, then blit.
+      // Spinning: draw land straight onto the main canvas in exact sync with arcs & beacons.
+      const baseKey = `${width}:${height}:${dpr}:${dark ? 1 : 0}:${rot[0]}:${rot[1]}:${radius}`;
+      if (baseCtx && baseKey === cachedBaseKey) {
+        ctx.drawImage(baseCanvas, 0, 0, width, height);
+      } else if (baseCtx && baseKey === prevBaseKey) {
+        cachedBaseKey = baseKey;
+        baseCtx.save();
+        baseCtx.scale(dpr, dpr);
+        baseCtx.clearRect(0, 0, width, height);
+        baseCtx.drawImage(shellCanvas, 0, 0, width, height);
+        drawLandLayer(baseCtx, view, dark);
+        baseCtx.restore();
+        ctx.drawImage(baseCanvas, 0, 0, width, height);
+      } else {
+        ctx.drawImage(shellCanvas, 0, 0, width, height);
+        drawLandLayer(ctx, view, dark);
+      }
+      prevBaseKey = baseKey;
 
       // 6. Proximity-aware elevated Ping arcs + local orbital loops
       ctx.lineCap = "round";
@@ -897,7 +953,12 @@ export function OrbitGlobe() {
               ? 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(t * 7.5 + arc.phaseOffset * 12))
               : 1;
 
-          const sampleAt = (u: number): [number, number, number, boolean] => {
+          // Non-allocating arc sampler: writes into sX/sY/sZ/sVis
+          let sX = 0;
+          let sY = 0;
+          let sZ = 0;
+          let sVis = false;
+          const sampleAt = (u: number) => {
             const wrapped = arc.isLocalLoop
               ? ((u % 1) + 1) % 1
               : u < 0
@@ -906,38 +967,93 @@ export function OrbitGlobe() {
                   ? 1
                   : u;
             const fIdx = wrapped * ARC_STEPS;
-            const i0 = Math.floor(fIdx);
+            const i0 = Math.min(ARC_STEPS, Math.floor(fIdx));
             const i1 = i0 < ARC_STEPS ? i0 + 1 : ARC_STEPS;
             const frac = fIdx - i0;
-            const sx = arcX[i0] + (arcX[i1] - arcX[i0]) * frac;
-            const sy = arcY[i0] + (arcY[i1] - arcY[i0]) * frac;
-            const sz = arcZ[i0] + (arcZ[i1] - arcZ[i0]) * frac;
+            sX = arcX[i0] + (arcX[i1] - arcX[i0]) * frac;
+            sY = arcY[i0] + (arcY[i1] - arcY[i0]) * frac;
+            sZ = arcZ[i0] + (arcZ[i1] - arcZ[i0]) * frac;
             const sr2 = arcR2[i0] + (arcR2[i1] - arcR2[i0]) * frac;
-            return [sx, sy, sz, sz >= 0 || sr2 >= LIMB_R2];
+            sVis = sZ >= 0 || sr2 >= LIMB_R2;
           };
 
-          for (let seg = 0; seg < TRAIL_SEGMENTS; seg++) {
-            const u0 = headProgress - ((seg + 1) / TRAIL_SEGMENTS) * trailSpan;
-            const u1 = headProgress - (seg / TRAIL_SEGMENTS) * trailSpan;
-            if (!arc.isLocalLoop && u1 <= 0) continue;
-            const [x0, y0, z0, v0] = sampleAt(arc.isLocalLoop ? u0 : Math.max(0, u0));
-            const [x1, y1, z1, v1] = sampleAt(u1);
-            if (!v0 || !v1) continue;
-
-            const depthDim = z0 < 0 || z1 < 0 ? 0.78 : 1;
-            const fade = 1 - seg / TRAIL_SEGMENTS;
-            ctx.beginPath();
-            ctx.moveTo(x0, y0);
-            ctx.lineTo(x1, y1);
-            ctx.strokeStyle = arcColor;
-            ctx.globalAlpha = fade * fade * (focusId ? 0.92 : 0.65) * lossPulse * depthDim;
-            ctx.lineWidth = (focusId ? 2.4 : 1.75) * (0.3 + 0.7 * fade);
-            ctx.stroke();
+          // Comet tail: one continuous tapered ribbon with a head->tail alpha gradient,
+          // sampled from the head backwards until it hits the arc start or the horizon.
+          let trailCount = 0;
+          if (arc.isLocalLoop || headProgress > 0) {
+            for (let k = 0; k < TRAIL_POINTS; k++) {
+              const tFrac = k / (TRAIL_POINTS - 1);
+              let u = headProgress - tFrac * trailSpan;
+              let last = false;
+              let tAt = tFrac;
+              if (!arc.isLocalLoop && u <= 0) {
+                tAt = trailSpan > 0 ? headProgress / trailSpan : 1;
+                u = 0;
+                last = true;
+              }
+              sampleAt(u);
+              if (!sVis) break;
+              trailX[trailCount] = sX;
+              trailY[trailCount] = sY;
+              trailT[trailCount] = tAt;
+              trailCount++;
+              if (last) break;
+            }
+          }
+          let headZ = 0;
+          if (trailCount > 0) {
+            sampleAt(headProgress);
+            headZ = sZ;
           }
 
-          const [hx, hy, hz, hVis] = sampleAt(headProgress);
-          if (hVis) {
-            const depthDim = hz < 0 ? 0.8 : 1;
+          if (trailCount >= 2) {
+            const headW = focusId ? 2.4 : 1.75;
+            let nx = 0;
+            let ny = 0;
+            ctx.beginPath();
+            // Left edge head -> tail, then right edge tail -> head
+            for (let pass = 0; pass < 2; pass++) {
+              for (let step = 0; step < trailCount; step++) {
+                const k = pass === 0 ? step : trailCount - 1 - step;
+                const kPrev = k > 0 ? k - 1 : k;
+                const kNext = k < trailCount - 1 ? k + 1 : k;
+                const tx = trailX[kNext] - trailX[kPrev];
+                const ty = trailY[kNext] - trailY[kPrev];
+                const tLen = Math.hypot(tx, ty);
+                if (tLen > 1e-3) {
+                  nx = -ty / tLen;
+                  ny = tx / tLen;
+                }
+                const half = headW * (1 - 0.82 * trailT[k]) * 0.5 * (pass === 0 ? 1 : -1);
+                const x = trailX[k] + nx * half;
+                const y = trailY[k] + ny * half;
+                if (pass === 0 && step === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+              }
+            }
+            ctx.closePath();
+
+            const rgb = hexToRgbTriplet(arcColor);
+            const tailT = trailT[trailCount - 1];
+            const fadeAt = (tt: number) => (1 - tt) * (1 - tt);
+            const grad = ctx.createLinearGradient(
+              trailX[0],
+              trailY[0],
+              trailX[trailCount - 1],
+              trailY[trailCount - 1]
+            );
+            grad.addColorStop(0, `rgba(${rgb}, 1)`);
+            grad.addColorStop(0.5, `rgba(${rgb}, ${fadeAt(tailT * 0.5)})`);
+            grad.addColorStop(1, `rgba(${rgb}, ${fadeAt(tailT)})`);
+            ctx.fillStyle = grad;
+            ctx.globalAlpha = (focusId ? 0.92 : 0.65) * lossPulse * (headZ < 0 ? 0.78 : 1);
+            ctx.fill();
+          }
+
+          if (trailCount > 0) {
+            const hx = trailX[0];
+            const hy = trailY[0];
+            const depthDim = headZ < 0 ? 0.8 : 1;
             ctx.beginPath();
             ctx.arc(hx, hy, focusId ? 4.8 : 3.4, 0, Math.PI * 2);
             ctx.fillStyle = arcColor;
@@ -1158,6 +1274,11 @@ export function OrbitGlobe() {
 
       projectedHitsRef.current = hits;
       ctx.restore();
+
+      const frameCost = performance.now() - frameStart;
+      frameCostEma = frameCostEma === 0 ? frameCost : frameCostEma * 0.92 + frameCost * 0.08;
+      if (!ecoPacing && frameCostEma > ECO_ENTER_MS) ecoPacing = true;
+      else if (ecoPacing && frameCostEma < ECO_EXIT_MS) ecoPacing = false;
       if (tabVisible && inViewport) {
         rafId = requestAnimationFrame(draw);
       }
