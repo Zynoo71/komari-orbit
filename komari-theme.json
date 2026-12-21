@@ -4,7 +4,7 @@
   "description": "深空微光玻璃主题：矢量地球与 Ping 延迟飞线、零闪烁在线状态同步、单机最多 3 条高度可配置延迟/丢包检测。",
   "version": "0.1.2",
   "author": "zynoo",
-  "url": "https://github.com/zynoo/komari-orbit",
+  "url": "https://github.com/Zynoo71/komari-orbit",
   "preview": "preview.png",
   "configuration": {
     "type": "managed",
