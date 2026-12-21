@@ -113,6 +113,21 @@ export interface NodeStats {
   updated_at: string;
 }
 
+export interface GpuDeviceLive {
+  index: number;
+  name: string;
+  utilization: number;
+  memory_used: number;
+  memory_total: number;
+  temperature: number | null;
+}
+
+export interface GpuLiveStatus {
+  count: number;
+  average_usage: number;
+  devices: GpuDeviceLive[];
+}
+
 export interface LiveStatus {
   time: string;
   cpu: number;
@@ -131,6 +146,7 @@ export interface LiveStatus {
   online: boolean;
   uptime: number;
   message: string;
+  gpu?: GpuLiveStatus;
 }
 
 export type LiveStatusMap = Record<string, LiveStatus>;
@@ -154,6 +170,7 @@ export interface DisplayNode extends NodeData {
   connections_udp: number;
   message?: string;
   updated_at_live?: string;
+  gpu?: GpuLiveStatus;
 }
 
 export interface HistoryRecord {
@@ -163,6 +180,27 @@ export interface HistoryRecord {
   disk: number;
   net_in: number;
   net_out: number;
+  gpu?: number;
+}
+
+export interface GpuHistoryPoint {
+  time: string;
+  utilization: number;
+  memory_used: number;
+  memory_total: number;
+  temperature: number | null;
+}
+
+export interface GpuDeviceHistory {
+  device_index: number;
+  device_name: string;
+  records: GpuHistoryPoint[];
+}
+
+export interface LoadHistoryResponse {
+  records: HistoryRecord[];
+  has_gpu_data: boolean;
+  gpu_devices: GpuDeviceHistory[];
 }
 
 export interface PingRecord {

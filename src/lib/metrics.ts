@@ -84,6 +84,7 @@ export function mergeNodes(
       connections_udp: live?.connections_udp ?? 0,
       message: live?.message,
       updated_at_live: live?.time,
+      gpu: live?.gpu,
     };
   });
 }
