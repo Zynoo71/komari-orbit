@@ -473,13 +473,13 @@ export function createMockLoadHistory(uuid: string, hours = 24): LoadHistoryResp
 }
 
 const MOCK_CLIENT_IPS: Record<string, { ipv4: string; ipv6?: string }> = {
-  "mock-hk-01": { ipv4: "45.134.212.18", ipv6: "2400:8902::f03c:93ff:fe11:2201" },
-  "mock-jp-01": { ipv4: "103.152.220.44", ipv6: "2400:8902::f03c:93ff:fe11:2202" },
-  "mock-sg-01": { ipv4: "172.104.188.91", ipv6: "2400:8902::f03c:93ff:fe11:2203" },
-  "mock-us-lax": { ipv4: "154.17.24.83", ipv6: "2605:6400:20::18a4" },
-  "mock-de-fra": { ipv4: "185.220.101.62", ipv6: "2a01:4f8:c010::42" },
-  "mock-uk-lon": { ipv4: "194.36.144.27" },
-  "mock-us-nyc": { ipv4: "104.244.72.115" },
+  "mock-hk-01": { ipv4: "203.0.113.11", ipv6: "2001:db8:11::1" },
+  "mock-jp-01": { ipv4: "203.0.113.12", ipv6: "2001:db8:12::1" },
+  "mock-sg-01": { ipv4: "203.0.113.13", ipv6: "2001:db8:13::1" },
+  "mock-us-lax": { ipv4: "198.51.100.21", ipv6: "2001:db8:21::1" },
+  "mock-de-fra": { ipv4: "198.51.100.31", ipv6: "2001:db8:31::1" },
+  "mock-uk-lon": { ipv4: "198.51.100.32" },
+  "mock-us-nyc": { ipv4: "192.0.2.22" },
 };
 
 let mockNextTaskId = 900;
