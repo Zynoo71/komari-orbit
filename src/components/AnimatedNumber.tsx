@@ -111,10 +111,10 @@ export interface AnimatedNumberProps {
 }
 
 /**
- * Pure-CSS GPU rolling-digit odometer ticker (NumberFlow / Apple Stocks style):
- * - Every digit rolls smoothly on the compositor thread — even 0.1% or 1ms deltas glide
- * - Zero requestAnimationFrame loops and 0% idle CPU
- * - Uses `overflow: clip` + invisible baseline spacer for pixel-exact typographic alignment
+ * Pure-CSS rolling-digit odometer ticker (NumberFlow / Apple Stocks style):
+ * - Every digit rolls on the compositor thread; zero requestAnimationFrame loops, 0% idle CPU
+ * - Digits sit in one `.orbit-digits` mask per number; the invisible spacer glyph
+ *   provides the baseline, so alignment matches plain text in Blink and WebKit
  */
 export function AnimatedNumber({
   value,
@@ -149,21 +149,23 @@ export function AnimatedNumber({
       aria-label={text}
     >
       {parsed.prefix ? <span aria-hidden="true">{parsed.prefix}</span> : null}
-      {parsed.tokens.map((tok) =>
-        tok.digit !== null ? (
-          <DigitSlot
-            key={tok.key}
-            char={tok.char}
-            digit={tok.digit}
-            enterOnMount={animateEnter}
-            duration={duration}
-          />
-        ) : (
-          <span key={tok.key} aria-hidden="true">
-            {tok.char}
-          </span>
-        )
-      )}
+      <span className="orbit-digits" aria-hidden="true">
+        {parsed.tokens.map((tok) =>
+          tok.digit !== null ? (
+            <DigitSlot
+              key={tok.key}
+              char={tok.char}
+              digit={tok.digit}
+              enterOnMount={animateEnter}
+              duration={duration}
+            />
+          ) : (
+            <span key={tok.key} aria-hidden="true">
+              {tok.char}
+            </span>
+          )
+        )}
+      </span>
       {parsed.suffix ? <span aria-hidden="true">{parsed.suffix}</span> : null}
     </span>
   );

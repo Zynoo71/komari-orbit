@@ -342,27 +342,34 @@ select option {
   will-change: transform;
 }
 
-/* Pure-CSS GPU rolling digit odometer (overflow: clip preserves exact typographic baseline) */
-.orbit-digit {
-  position: relative;
+/* Pure-CSS rolling digit odometer.
+ * One fade mask per number (not per digit) keeps compositor cost flat on mobile,
+ * and clips the reels without `overflow` so WebKit keeps the text baseline. */
+.orbit-digits {
   display: inline-block;
-  overflow: clip;
   line-height: 1.18;
   vertical-align: baseline;
+  clip-path: inset(0);
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 7%,
-    #000 93%,
+    #000 18%,
+    #000 82%,
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 7%,
-    #000 93%,
+    #000 18%,
+    #000 82%,
     transparent 100%
   );
+}
+
+.orbit-digit {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
 }
 
 .orbit-digit-reel {
@@ -371,10 +378,8 @@ select option {
   right: 0;
   top: 0;
   white-space: pre;
-  line-height: 1.18;
   text-align: center;
   transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
   user-select: none;
   pointer-events: none;
 }
