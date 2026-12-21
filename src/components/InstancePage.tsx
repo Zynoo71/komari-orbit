@@ -16,15 +16,24 @@ import { fetchLoadHistory, fetchPingHistory } from "@/lib/api";
 import { formatPriceCycle, getDaysUntilExpired } from "@/lib/billing";
 import { cn } from "@/lib/cn";
 import {
+  clampPercent,
   formatBytes,
   formatBytesPerSecond,
   formatShortTime,
   formatUptime,
   safeDiv,
 } from "@/lib/format";
+import {
+  formatTemperature,
+  getGpuFullLabel,
+  getGpuMaxTemp,
+  getGpuMemoryTotals,
+  getTempColorClass,
+  hasGpuDisplay,
+} from "@/lib/gpu";
 import { SLOT_PALETTE } from "@/lib/ping-config";
 import { getRegionLabel } from "@/lib/region";
-import type { HistoryRecord, PingHistoryResponse } from "@/types/komari";
+import type { LoadHistoryResponse, PingHistoryResponse } from "@/types/komari";
 import { AnimatedNumber } from "./AnimatedNumber";
 import { FlagBadge } from "./FlagBadge";
 import { OsIcon } from "./OsIcon";
@@ -37,6 +46,18 @@ const fmtMsTight = (v: number) => `${Math.max(0, Math.round(v))}ms`;
 const fmtLoss1 = (v: number) => `${Math.max(0, v).toFixed(1)}%`;
 
 const HOURS_OPTIONS = [1, 6, 12, 24] as const;
+
+const EMPTY_LOAD_HISTORY: LoadHistoryResponse = {
+  records: [],
+  has_gpu_data: false,
+  gpu_devices: [],
+};
+
+function getBarColorClass(percent: number): string {
+  if (percent >= 85) return "bg-bad";
+  if (percent >= 65) return "bg-warn";
+  return "bg-ok";
+}
 
 function formatChartAxisTime(iso: string, spanHours: number): string {
   const d = new Date(iso);
@@ -67,7 +88,8 @@ export function InstancePage({
   const bundle = pingBundles[uuid];
 
   const [hours, setHours] = useState<number>(6);
-  const [loadRecords, setLoadRecords] = useState<HistoryRecord[]>([]);
+  const [loadHistory, setLoadHistory] = useState<LoadHistoryResponse>(EMPTY_LOAD_HISTORY);
+  const [selectedGpuIdx, setSelectedGpuIdx] = useState<number>(0);
   const [pingHistory, setPingHistory] = useState<PingHistoryResponse | null>(null);
   const [chartLoading, setChartLoading] = useState(true);
 
@@ -83,17 +105,18 @@ export function InstancePage({
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
+    setSelectedGpuIdx(0);
   }, [uuid]);
 
   useEffect(() => {
     let cancelled = false;
     setChartLoading(true);
     void Promise.all([
-      fetchLoadHistory(uuid, hours).catch(() => ({ records: [] })),
+      fetchLoadHistory(uuid, hours).catch(() => EMPTY_LOAD_HISTORY),
       fetchPingHistory(uuid, hours).catch(() => ({ records: [], tasks: [] })),
     ]).then(([loadRes, pingRes]) => {
       if (cancelled) return;
-      setLoadRecords(loadRes.records);
+      setLoadHistory(loadRes);
       setPingHistory(pingRes);
       setChartLoading(false);
     });
@@ -104,7 +127,7 @@ export function InstancePage({
 
   const loadSeries = useMemo(() => {
     if (!node) return [];
-    return [...loadRecords]
+    return [...loadHistory.records]
       .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime())
       .map((r) => ({
         time: formatChartAxisTime(r.time, hours),
@@ -112,8 +135,38 @@ export function InstancePage({
         ram: Number(safeDiv(r.ram, node.mem_total).toFixed(1)),
         netInMb: Number((r.net_in / (1024 * 1024)).toFixed(2)),
         netOutMb: Number((r.net_out / (1024 * 1024)).toFixed(2)),
+        gpu: typeof r.gpu === "number" ? Number(r.gpu.toFixed(1)) : null,
       }));
-  }, [loadRecords, node, hours]);
+  }, [loadHistory.records, node, hours]);
+
+  const activeGpuHistory =
+    loadHistory.gpu_devices[selectedGpuIdx] ?? loadHistory.gpu_devices[0] ?? null;
+
+  const gpuDeviceSeries = useMemo(() => {
+    if (!activeGpuHistory) return [];
+    return activeGpuHistory.records.map((r) => ({
+      time: formatChartAxisTime(r.time, hours),
+      utilization: Number(r.utilization.toFixed(1)),
+      memPct:
+        r.memory_total > 0 ? Number(safeDiv(r.memory_used, r.memory_total).toFixed(1)) : null,
+      temperature: r.temperature !== null ? Number(r.temperature.toFixed(1)) : null,
+    }));
+  }, [activeGpuHistory, hours]);
+
+  const hasGpuTempSeries = useMemo(
+    () => gpuDeviceSeries.some((p) => p.temperature !== null),
+    [gpuDeviceSeries]
+  );
+
+  const hasGpuMemSeries = useMemo(
+    () => gpuDeviceSeries.some((p) => p.memPct !== null),
+    [gpuDeviceSeries]
+  );
+
+  const hasAggregateGpuSeries = useMemo(
+    () => loadHistory.has_gpu_data && loadSeries.some((p) => p.gpu !== null),
+    [loadHistory.has_gpu_data, loadSeries]
+  );
 
   // Bucket by epoch minute (prevents 24h cross-midnight HH:mm collisions)
   const pingSeries = useMemo(() => {
@@ -153,6 +206,12 @@ export function InstancePage({
   const daysLeft = getDaysUntilExpired(node.expired_at);
   const priceText = formatPriceCycle(node.price, node.billing_cycle, node.currency);
   const tasks = pingHistory?.tasks ?? [];
+  const isOffline = node.presence === "offline";
+  const showGpu = hasGpuDisplay(node);
+  const gpu = node.gpu;
+  const gpuDevices = gpu?.devices ?? [];
+  const gpuMemTotals = getGpuMemoryTotals(gpu);
+  const gpuMaxTemp = isOffline ? null : getGpuMaxTemp(gpu);
 
   return (
     <div className="orbit-view-enter space-y-4">
@@ -231,7 +290,12 @@ export function InstancePage({
       </div>
 
       {/* Hardware & Runtime Specs (borderless recessed wells) */}
-      <section className="orbit-glass grid grid-cols-2 gap-3 rounded-2xl p-4 sm:grid-cols-4">
+      <section
+        className={cn(
+          "orbit-glass grid grid-cols-2 gap-3 rounded-2xl p-4",
+          showGpu ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4"
+        )}
+      >
         <SpecBox
           label="处理器"
           value={node.cpu_name || `${node.cpu_cores} 核`}
@@ -278,7 +342,136 @@ export function InstancePage({
               : "未设置账单"
           }
         />
+        {showGpu ? (
+          <SpecBox
+            label="GPU"
+            value={getGpuFullLabel(node)}
+            valueTitle={getGpuFullLabel(node)}
+            sub={
+              gpu && (gpu.count > 0 || gpuDevices.length > 0) ? (
+                <>
+                  占用{" "}
+                  <AnimatedNumber
+                    value={isOffline ? 0 : gpu.average_usage}
+                    format={fmtPct1}
+                  />
+                  {gpuMemTotals.total > 0 ? (
+                    <>
+                      {" "}
+                      · 显存{" "}
+                      <AnimatedNumber
+                        value={isOffline ? 0 : gpuMemTotals.used}
+                        format={formatBytes}
+                      />{" "}
+                      / {formatBytes(gpuMemTotals.total)}
+                    </>
+                  ) : null}
+                  {gpuMaxTemp !== null ? (
+                    <>
+                      {" "}
+                      ·{" "}
+                      <span className={getTempColorClass(gpuMaxTemp)}>
+                        <AnimatedNumber value={gpuMaxTemp} format={formatTemperature} />
+                      </span>
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                "未开启实时 GPU 监控"
+              )
+            }
+          />
+        ) : null}
       </section>
+
+      {/* Per-GPU Live Devices */}
+      {gpuDevices.length > 0 ? (
+        <section className="orbit-glass rounded-2xl p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">GPU 实时状态</h2>
+            <span className="text-xs text-fg-muted">{gpuDevices.length} 张显卡</span>
+          </div>
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-3",
+              gpuDevices.length >= 2 && "md:grid-cols-2",
+              gpuDevices.length >= 3 && "xl:grid-cols-3"
+            )}
+          >
+            {gpuDevices.map((dev) => {
+              const util = isOffline ? 0 : clampPercent(dev.utilization);
+              const memPct =
+                isOffline || dev.memory_total <= 0
+                  ? 0
+                  : safeDiv(dev.memory_used, dev.memory_total);
+              const temp = isOffline ? null : dev.temperature;
+              return (
+                <div
+                  key={dev.index}
+                  className="orbit-well min-w-0 space-y-2.5 rounded-xl px-3.5 py-3 tabular-nums"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-fg" title={dev.name}>
+                      <span className="mr-1.5 font-normal text-fg-subtle">#{dev.index}</span>
+                      {dev.name}
+                    </span>
+                    {temp !== null ? (
+                      <AnimatedNumber
+                        value={temp}
+                        format={formatTemperature}
+                        className={cn("shrink-0 text-xs font-medium", getTempColorClass(temp))}
+                      />
+                    ) : null}
+                  </div>
+
+                  <div>
+                    <div className="flex items-baseline justify-between text-[11px]">
+                      <span className="text-fg-muted">核心利用率</span>
+                      <AnimatedNumber value={util} format={fmtPct1} className="font-semibold text-fg" />
+                    </div>
+                    <div className="mt-1 h-[5px] w-full overflow-hidden rounded-full bg-[var(--track)]">
+                      <div
+                        className={cn("orbit-bar-fill h-full w-full rounded-full", getBarColorClass(util))}
+                        style={{
+                          transform: `translate3d(${-(100 - (util > 0 ? Math.max(3, util) : 0))}%, 0, 0)`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {dev.memory_total > 0 ? (
+                    <div>
+                      <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                        <span className="truncate text-fg-muted">
+                          显存{" "}
+                          <AnimatedNumber
+                            value={isOffline ? 0 : dev.memory_used}
+                            format={formatBytes}
+                          />{" "}
+                          / {formatBytes(dev.memory_total)}
+                        </span>
+                        <AnimatedNumber
+                          value={memPct}
+                          format={fmtPct1}
+                          className="shrink-0 font-semibold text-fg"
+                        />
+                      </div>
+                      <div className="mt-1 h-[5px] w-full overflow-hidden rounded-full bg-[var(--track)]">
+                        <div
+                          className={cn("orbit-bar-fill h-full w-full rounded-full", getBarColorClass(memPct))}
+                          style={{
+                            transform: `translate3d(${-(100 - (memPct > 0 ? Math.max(3, memPct) : 0))}%, 0, 0)`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {/* Active Ping Slots Summary (calm, dot-free cards) */}
       {bundle && bundle.slots.length > 0 ? (
@@ -444,6 +637,165 @@ export function InstancePage({
           </div>
         </section>
       </div>
+
+      {/* GPU History Charts */}
+      {gpuDeviceSeries.length > 0 ? (
+        <div
+          className={cn(
+            "grid grid-cols-1 gap-4",
+            hasGpuTempSeries && "lg:grid-cols-2"
+          )}
+        >
+          <section className="orbit-glass rounded-2xl p-4 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold">
+                  GPU 利用率{hasGpuMemSeries ? "与显存" : ""}（最近 {hours} 小时）
+                </h2>
+                {loadHistory.gpu_devices.length > 1 ? (
+                  <div className="flex items-center rounded-lg bg-[var(--well)] p-0.5 text-[11px]">
+                    {loadHistory.gpu_devices.map((dev, idx) => (
+                      <button
+                        key={dev.device_index}
+                        type="button"
+                        onClick={() => setSelectedGpuIdx(idx)}
+                        title={dev.device_name}
+                        className={cn(
+                          "rounded-md px-2 py-0.5 font-medium transition-colors",
+                          idx === (selectedGpuIdx < loadHistory.gpu_devices.length ? selectedGpuIdx : 0)
+                            ? "bg-[var(--surface-strong)] text-fg shadow-xs"
+                            : "text-fg-muted hover:text-fg"
+                        )}
+                      >
+                        #{dev.device_index}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <span className="truncate text-xs text-fg-muted" title={activeGpuHistory?.device_name}>
+                {activeGpuHistory?.device_name}
+              </span>
+            </div>
+
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={gpuDeviceSeries} margin={{ top: 6, right: 12, left: -14, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="orbitGpuUtilGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#a78bfa" stopOpacity={0.32} />
+                      <stop offset="95%" stopColor="#a78bfa" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="orbitGpuMemGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#38bdf8" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={34} />
+                  <YAxis domain={[0, 100]} tick={{ fill: tickColor, fontSize: 11 }} unit="%" />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Area
+                    type="monotone"
+                    dataKey="utilization"
+                    name="GPU %"
+                    stroke="#a78bfa"
+                    fill="url(#orbitGpuUtilGrad)"
+                    strokeWidth={1.7}
+                    animationDuration={420}
+                    animationEasing="ease-out"
+                  />
+                  {hasGpuMemSeries ? (
+                    <Area
+                      type="monotone"
+                      dataKey="memPct"
+                      name="显存 %"
+                      stroke="#38bdf8"
+                      fill="url(#orbitGpuMemGrad)"
+                      strokeWidth={1.7}
+                      connectNulls
+                      animationDuration={420}
+                      animationEasing="ease-out"
+                    />
+                  ) : null}
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          {hasGpuTempSeries ? (
+            <section className="orbit-glass rounded-2xl p-4 sm:p-5">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">GPU 温度趋势（最近 {hours} 小时）</h2>
+                <span className="text-xs text-fg-muted">单位：°C</span>
+              </div>
+
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={gpuDeviceSeries} margin={{ top: 6, right: 12, left: -14, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="orbitGpuTempGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#fb923c" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#fb923c" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={34} />
+                    <YAxis tick={{ fill: tickColor, fontSize: 11 }} unit="°" />
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Area
+                      type="monotone"
+                      dataKey="temperature"
+                      name="温度 °C"
+                      stroke="#fb923c"
+                      fill="url(#orbitGpuTempGrad)"
+                      strokeWidth={1.7}
+                      connectNulls
+                      animationDuration={420}
+                      animationEasing="ease-out"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : hasAggregateGpuSeries ? (
+        <section className="orbit-glass rounded-2xl p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold">GPU 平均利用率（最近 {hours} 小时）</h2>
+            <span className="text-xs text-fg-muted">单位：%</span>
+          </div>
+
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={loadSeries} margin={{ top: 6, right: 12, left: -14, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="orbitGpuAvgGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#a78bfa" stopOpacity={0.32} />
+                    <stop offset="95%" stopColor="#a78bfa" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 11 }} minTickGap={34} />
+                <YAxis domain={[0, 100]} tick={{ fill: tickColor, fontSize: 11 }} unit="%" />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Area
+                  type="monotone"
+                  dataKey="gpu"
+                  name="GPU %"
+                  stroke="#a78bfa"
+                  fill="url(#orbitGpuAvgGrad)"
+                  strokeWidth={1.7}
+                  connectNulls
+                  animationDuration={420}
+                  animationEasing="ease-out"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

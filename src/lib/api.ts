@@ -1,3 +1,4 @@
+import { normalizeLoadHistory } from "./gpu";
 import { snapshotToLiveMap } from "./live-status";
 import {
   addMockAdminPingTask,
@@ -14,8 +15,8 @@ import type {
   AdminClientInfo,
   AdminPingProtocol,
   AdminPingTask,
-  HistoryRecord,
   LiveStatusMap,
+  LoadHistoryResponse,
   MetricDefinition,
   NodeData,
   PingHistoryResponse,
@@ -112,15 +113,15 @@ export async function tryFetchLatestStatusSnapshot(): Promise<LiveStatusMap | nu
 export async function fetchLoadHistory(
   uuid: string,
   hours = 24
-): Promise<{ records: HistoryRecord[] }> {
+): Promise<LoadHistoryResponse> {
   if (isMockMode()) {
-    return { records: createMockLoadHistory(uuid, hours) };
+    return createMockLoadHistory(uuid, hours);
   }
-  const data = await callRpc<{ records?: HistoryRecord[] } | null>(
-    "public:getRecordsByUUID",
-    { uuid, hours: String(hours) }
-  );
-  return { records: Array.isArray(data?.records) ? data.records : [] };
+  const data = await callRpc<unknown>("public:getRecordsByUUID", {
+    uuid,
+    hours: String(hours),
+  });
+  return normalizeLoadHistory(data);
 }
 
 export async function fetchPingHistory(

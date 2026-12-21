@@ -2,8 +2,11 @@ import type {
   AdminClientInfo,
   AdminPingProtocol,
   AdminPingTask,
+  GpuDeviceHistory,
+  GpuLiveStatus,
   HistoryRecord,
   LiveStatusMap,
+  LoadHistoryResponse,
   MetricDefinition,
   NodeData,
   PingHistoryResponse,
@@ -78,7 +81,7 @@ export const MOCK_NODES: NodeData[] = [
     cpu_cores: 4,
     os: "Ubuntu 24.04",
     kernel_version: "6.8.0-45",
-    gpu_name: "",
+    gpu_name: "NVIDIA GeForce RTX 4090",
     region: "🇯🇵",
     mem_total: 4 * GiB,
     disk_total: 60 * GiB,
@@ -102,7 +105,7 @@ export const MOCK_NODES: NodeData[] = [
     cpu_cores: 2,
     os: "Debian 12",
     kernel_version: "6.1.0-22",
-    gpu_name: "",
+    gpu_name: "NVIDIA L40S",
     region: "🇸🇬",
     mem_total: 4 * GiB,
     disk_total: 80 * GiB,
@@ -285,6 +288,53 @@ export function createMockLiveMap(): LiveStatusMap {
     const netIn = isOffline ? 0 : Math.max(120_000, (1.8 + idx * 1.4 + wave) * 1024 * 1024);
     const netOut = isOffline ? 0 : Math.max(250_000, (3.2 + idx * 2.1 - wave) * 1024 * 1024);
 
+    let gpu: GpuLiveStatus | undefined;
+    if (!isOffline && node.uuid === "mock-jp-01") {
+      const util = Math.max(8, Math.min(96, 62 + wave * 18));
+      const total = 24 * GiB;
+      const used = Math.round(total * Math.min(0.92, 0.54 + wave * 0.08));
+      gpu = {
+        count: 1,
+        average_usage: Number(util.toFixed(1)),
+        devices: [
+          {
+            index: 0,
+            name: "NVIDIA GeForce RTX 4090",
+            utilization: Number(util.toFixed(1)),
+            memory_used: used,
+            memory_total: total,
+            temperature: Number((58.4 + wave * 6.2).toFixed(1)),
+          },
+        ],
+      };
+    } else if (!isOffline && node.uuid === "mock-sg-01") {
+      const u0 = Math.max(12, Math.min(98, 76 + wave * 11));
+      const u1 = Math.max(10, Math.min(95, 48 - wave * 14));
+      const total = 48 * GiB;
+      gpu = {
+        count: 2,
+        average_usage: Number(((u0 + u1) / 2).toFixed(1)),
+        devices: [
+          {
+            index: 0,
+            name: "NVIDIA L40S",
+            utilization: Number(u0.toFixed(1)),
+            memory_used: Math.round(total * (0.68 + wave * 0.05)),
+            memory_total: total,
+            temperature: Number((66.2 + wave * 4.5).toFixed(1)),
+          },
+          {
+            index: 1,
+            name: "NVIDIA L40S",
+            utilization: Number(u1.toFixed(1)),
+            memory_used: Math.round(total * (0.36 - wave * 0.04)),
+            memory_total: total,
+            temperature: Number((52.8 - wave * 3.1).toFixed(1)),
+          },
+        ],
+      };
+    }
+
     map[node.uuid] = {
       time: new Date().toISOString(),
       cpu,
@@ -303,6 +353,7 @@ export function createMockLiveMap(): LiveStatusMap {
       connections_udp: isOffline ? 0 : 18 + idx * 6,
       online: !isOffline,
       message: node.uuid === "mock-us-lax" ? "流量使用接近阈值" : "",
+      ...(gpu ? { gpu } : {}),
     };
   });
 
@@ -354,7 +405,7 @@ export function createMockPingHistory(
   };
 }
 
-export function createMockLoadHistory(uuid: string, hours = 24): HistoryRecord[] {
+export function createMockLoadHistory(uuid: string, hours = 24): LoadHistoryResponse {
   const node = MOCK_NODES.find((n) => n.uuid === uuid) ?? MOCK_NODES[0];
   const rand = seededRandom(node.weight * 313 + hours * 17);
   const count = Math.min(144, Math.max(36, hours * 6));
@@ -362,21 +413,63 @@ export function createMockLoadHistory(uuid: string, hours = 24): HistoryRecord[]
   const end = Date.now();
   const out: HistoryRecord[] = [];
 
+  const gpuSpecs =
+    node.uuid === "mock-jp-01"
+      ? [{ index: 0, name: "NVIDIA GeForce RTX 4090", total: 24 * GiB, base: 58 }]
+      : node.uuid === "mock-sg-01"
+        ? [
+            { index: 0, name: "NVIDIA L40S", total: 48 * GiB, base: 72 },
+            { index: 1, name: "NVIDIA L40S", total: 48 * GiB, base: 44 },
+          ]
+        : [];
+  const gpuDevices: GpuDeviceHistory[] = gpuSpecs.map((s) => ({
+    device_index: s.index,
+    device_name: s.name,
+    records: [],
+  }));
+
   for (let i = 0; i < count; i++) {
+    const time = new Date(end - (count - 1 - i) * stepMs).toISOString();
     const wave = Math.sin(i * 0.18) * 14;
     const cpu = Math.max(3, Math.min(95, 24 + node.weight * 5 + wave + (rand() - 0.5) * 12));
     const ram = Math.round(node.mem_total * Math.min(0.9, 0.38 + node.weight * 0.04 + (rand() - 0.5) * 0.08));
     const disk = Math.round(node.disk_total * Math.min(0.85, 0.3 + node.weight * 0.06));
+
+    let avgGpu: number | undefined;
+    if (gpuSpecs.length > 0) {
+      let sum = 0;
+      gpuSpecs.forEach((spec, sIdx) => {
+        const gWave = Math.sin(i * 0.15 + sIdx * 1.6) * 18;
+        const util = Math.max(4, Math.min(98, spec.base + gWave + (rand() - 0.5) * 10));
+        const memRatio = Math.max(0.15, Math.min(0.94, spec.base / 100 + gWave / 180));
+        const temp = Math.max(32, Math.min(89, 38 + util * 0.42 + (rand() - 0.5) * 2.5));
+        sum += util;
+        gpuDevices[sIdx].records.push({
+          time,
+          utilization: Number(util.toFixed(1)),
+          memory_used: Math.round(spec.total * memRatio),
+          memory_total: spec.total,
+          temperature: Number(temp.toFixed(1)),
+        });
+      });
+      avgGpu = Number((sum / gpuSpecs.length).toFixed(1));
+    }
+
     out.push({
-      time: new Date(end - (count - 1 - i) * stepMs).toISOString(),
+      time,
       cpu: Number(cpu.toFixed(1)),
       ram,
       disk,
       net_in: Math.round((1.5 + rand() * 5) * 1024 * 1024),
       net_out: Math.round((2.2 + rand() * 7) * 1024 * 1024),
+      ...(avgGpu !== undefined ? { gpu: avgGpu } : {}),
     });
   }
-  return out;
+  return {
+    records: out,
+    has_gpu_data: gpuDevices.length > 0,
+    gpu_devices: gpuDevices,
+  };
 }
 
 const MOCK_CLIENT_IPS: Record<string, { ipv4: string; ipv6?: string }> = {

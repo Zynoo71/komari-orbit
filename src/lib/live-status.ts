@@ -1,3 +1,4 @@
+import { parseLiveGpu } from "./gpu";
 import type { LiveStatus, LiveStatusMap } from "@/types/komari";
 
 /**
@@ -10,7 +11,7 @@ import type { LiveStatus, LiveStatusMap } from "@/types/komari";
  * shape means adding a path here, not a new code path.
  */
 type NumericField = {
-  [K in keyof LiveStatus]: LiveStatus[K] extends number ? K : never;
+  [K in keyof LiveStatus]-?: LiveStatus[K] extends number ? K : never;
 }[keyof LiveStatus];
 
 const NUMERIC_FIELD_PATHS: Record<NumericField, readonly string[]> = {
@@ -66,11 +67,14 @@ export function toLiveStatus(raw: unknown, online: boolean): LiveStatus {
     ])
   ) as Record<NumericField, number>;
 
+  const gpu = parseLiveGpu(raw);
+
   return {
     ...numbers,
     time: readFirst(raw, TIME_PATHS, isString) ?? "",
     message: readFirst(raw, MESSAGE_PATHS, isString) ?? "",
     online,
+    ...(gpu ? { gpu } : {}),
   };
 }
 
@@ -96,13 +100,26 @@ const readingTime = (status: LiveStatus | undefined): number =>
 /**
  * Merge a frame into the live map, keeping the newer reading of each node, so a
  * late HTTP snapshot can never roll back fresher WS data.
+ * On equal timestamps, keep existing detailed GPU entries when the incoming frame
+ * only carries a flat scalar or omits GPU telemetry.
  */
 export function mergeFresher(
   current: LiveStatusMap | null,
   incoming: LiveStatusMap
 ): LiveStatusMap {
-  const fresher = Object.entries(incoming).filter(
-    ([uuid, status]) => readingTime(status) >= readingTime(current?.[uuid])
-  );
-  return { ...current, ...Object.fromEntries(fresher) };
+  const next: LiveStatusMap = { ...current };
+  for (const [uuid, status] of Object.entries(incoming)) {
+    const prev = current?.[uuid];
+    const prevTime = readingTime(prev);
+    const nextTime = readingTime(status);
+    if (nextTime < prevTime) continue;
+
+    const keepPrevGpu =
+      prev?.gpu &&
+      nextTime === prevTime &&
+      (!status.gpu || (status.gpu.devices.length === 0 && prev.gpu.devices.length > 0));
+
+    next[uuid] = keepPrevGpu ? { ...status, gpu: prev.gpu } : status;
+  }
+  return next;
 }

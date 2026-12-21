@@ -28,6 +28,16 @@ import {
   safeDiv,
 } from "@/lib/format";
 import {
+  formatTemperature,
+  getGpuFullLabel,
+  getGpuMaxTemp,
+  getGpuMemoryTotals,
+  getGpuSummaryLabel,
+  getTempColorClass,
+  hasGpuDisplay,
+  hasLiveGpuTelemetry,
+} from "@/lib/gpu";
+import {
   getTrafficUsed,
   getTrafficUsedPercentage,
   hasTrafficLimit,
@@ -40,6 +50,7 @@ import { PingSparkline } from "./PingSparkline";
 
 const fmtPct1 = (v: number) => `${clampPercent(v).toFixed(1)}%`;
 const fmtPct0 = (v: number) => `${clampPercent(v).toFixed(0)}%`;
+const fmtTemp0 = (v: number) => `${Math.max(0, Math.round(v))}°`;
 const fmtLoad2 = (v: number) => Math.max(0, v).toFixed(2);
 const fmtMsSpaced = (v: number) => `${Math.max(0, Math.round(v))} ms`;
 const fmtMsTight = (v: number) => `${Math.max(0, Math.round(v))}ms`;
@@ -177,6 +188,7 @@ function MetricRow({
   label,
   percent,
   sub,
+  title,
   highlightValue = false,
   valueNode,
   customBar,
@@ -184,6 +196,7 @@ function MetricRow({
   label: string;
   percent: number;
   sub: React.ReactNode;
+  title?: string;
   highlightValue?: boolean;
   valueNode?: React.ReactNode;
   customBar?: React.ReactNode;
@@ -198,7 +211,7 @@ function MetricRow({
     : "text-fg";
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" title={title}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[12.5px] text-fg-muted">{label}</span>
         {valueNode ?? (
@@ -486,6 +499,64 @@ function useNodeViewMetrics(node: DisplayNode) {
   };
 }
 
+function GpuStatusPill({
+  node,
+  isOffline,
+  compact = false,
+  hasPrice = false,
+}: {
+  node: DisplayNode;
+  isOffline: boolean;
+  compact?: boolean;
+  hasPrice?: boolean;
+}) {
+  if (!hasLiveGpuTelemetry(node)) return null;
+
+  const gpu = node.gpu!;
+  const label = getGpuSummaryLabel(node);
+  const fullLabel = getGpuFullLabel(node);
+  const usage = isOffline ? 0 : gpu.average_usage;
+  const mem = getGpuMemoryTotals(gpu);
+  const maxTemp = isOffline ? null : getGpuMaxTemp(gpu);
+
+  const titleParts = [fullLabel, `利用率 ${usage.toFixed(1)}%`];
+  if (mem.total > 0) titleParts.push(`显存 ${formatBytes(mem.used)} / ${formatBytes(mem.total)}`);
+  if (maxTemp !== null) titleParts.push(`温度 ${formatTemperature(maxTemp)}`);
+
+  const showTemp = !hasPrice && maxTemp !== null;
+  const nameText = compact && hasPrice ? "GPU" : label;
+
+  return (
+    <span
+      title={titleParts.join(" · ")}
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1 tabular-nums",
+        compact
+          ? "rounded-full bg-[var(--pill-bg)] px-2 py-0.5 text-[10px] leading-tight text-fg-muted"
+          : "orbit-pill"
+      )}
+    >
+      <span className="truncate">{nameText}</span>
+      <span className="shrink-0 text-fg-subtle">·</span>
+      <AnimatedNumber
+        value={usage}
+        format={fmtPct0}
+        className="shrink-0 font-medium text-fg"
+      />
+      {showTemp ? (
+        <>
+          <span className="shrink-0 text-fg-subtle">·</span>
+          <AnimatedNumber
+            value={maxTemp}
+            format={compact ? fmtTemp0 : formatTemperature}
+            className={cn("shrink-0", getTempColorClass(maxTemp))}
+          />
+        </>
+      ) : null}
+    </span>
+  );
+}
+
 /** 1. Standard Card (4-column near-square layout) */
 export function NodeCard({ node }: { node: DisplayNode }) {
   const { pingBundles, focusedNodeUuid, setFocusedNodeUuid, goInstance } = useApp();
@@ -538,7 +609,7 @@ export function NodeCard({ node }: { node: DisplayNode }) {
         <div className="mt-2 flex items-center justify-between gap-2">
           <span
             className={cn(
-              "orbit-pill tabular-nums",
+              "orbit-pill shrink-0 tabular-nums",
               m.isSyncing && "text-info",
               m.isOffline && "text-bad"
             )}
@@ -546,9 +617,16 @@ export function NodeCard({ node }: { node: DisplayNode }) {
             {m.uptimeBadge}
           </span>
 
-          {m.priceLabel ? (
-            <span className="orbit-pill tabular-nums">{m.priceLabel}</span>
-          ) : null}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <GpuStatusPill
+              node={node}
+              isOffline={m.isOffline}
+              hasPrice={Boolean(m.priceLabel)}
+            />
+            {m.priceLabel ? (
+              <span className="orbit-pill shrink-0 tabular-nums">{m.priceLabel}</span>
+            ) : null}
+          </div>
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5">
@@ -743,7 +821,7 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
         <div className="mt-1.5 flex items-center justify-between gap-1.5">
           <span
             className={cn(
-              "rounded-full bg-[var(--pill-bg)] px-2 py-0.5 text-[10px] leading-tight text-fg-muted tabular-nums",
+              "shrink-0 rounded-full bg-[var(--pill-bg)] px-2 py-0.5 text-[10px] leading-tight text-fg-muted tabular-nums",
               m.isSyncing && "text-info",
               m.isOffline && "text-bad"
             )}
@@ -751,11 +829,19 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
             {m.uptimeBadge}
           </span>
 
-          {m.priceLabel ? (
-            <span className="rounded-full bg-[var(--pill-bg)] px-2 py-0.5 text-[10px] leading-tight text-fg-muted tabular-nums">
-              {m.priceLabel}
-            </span>
-          ) : null}
+          <div className="flex min-w-0 items-center gap-1">
+            <GpuStatusPill
+              node={node}
+              isOffline={m.isOffline}
+              compact
+              hasPrice={Boolean(m.priceLabel)}
+            />
+            {m.priceLabel ? (
+              <span className="shrink-0 rounded-full bg-[var(--pill-bg)] px-2 py-0.5 text-[10px] leading-tight text-fg-muted tabular-nums">
+                {m.priceLabel}
+              </span>
+            ) : null}
+          </div>
         </div>
 
         {/* Row 3: Identical 2x2 Metrics Grid with concise secondary values */}
@@ -976,12 +1062,13 @@ export function CompactNodeCard({ node }: { node: DisplayNode }) {
 
 /** 3. List View (high-density scannable table inside a unified glass container) */
 export function NodeListView({ nodes }: { nodes: DisplayNode[] }) {
+  const anyGpu = nodes.some(hasLiveGpuTelemetry);
   return (
     <div className="orbit-glass overflow-hidden rounded-2xl">
       {/* Desktop Table Header */}
       <div className="hidden grid-cols-[minmax(185px,1.4fr)_minmax(170px,1.15fr)_minmax(115px,0.8fr)_minmax(110px,0.75fr)_minmax(260px,1.85fr)_minmax(68px,0.45fr)] items-center gap-4 border-b border-[var(--border)] px-5 py-2.5 text-[11px] font-medium text-fg-subtle lg:grid">
         <span>节点</span>
-        <span>CPU / 内存 / 硬盘</span>
+        <span>{anyGpu ? "CPU / 内存 / 硬盘 / GPU" : "CPU / 内存 / 硬盘"}</span>
         <span>实时速率</span>
         <span>流量</span>
         <span>延迟与丢包</span>
@@ -1024,6 +1111,8 @@ function NodeListRow({ node }: { node: DisplayNode }) {
   const slots = bundle?.slots ?? [];
   const isFocused = focusedNodeUuid === node.uuid;
   const m = useNodeViewMetrics(node);
+  const showGpu = hasGpuDisplay(node);
+  const hasLiveGpu = hasLiveGpuTelemetry(node);
 
   return (
     <div
@@ -1055,18 +1144,33 @@ function NodeListRow({ node }: { node: DisplayNode }) {
           <div className="truncate text-[13.5px] font-semibold text-fg transition-colors group-hover:text-[var(--accent)]">
             {node.name}
           </div>
-          <div className="truncate text-[11px] text-fg-subtle tabular-nums">
+          <div
+            className="truncate text-[11px] text-fg-subtle tabular-nums"
+            title={showGpu ? getGpuFullLabel(node) : undefined}
+          >
             {m.uptimeBadge}
             {m.priceLabel ? ` · ${m.priceLabel}` : ""}
+            {showGpu ? ` · ${getGpuSummaryLabel(node)}` : ""}
           </div>
         </div>
       </div>
 
-      {/* Col 2: CPU / RAM / Disk */}
-      <div className="grid grid-cols-3 gap-2 lg:grid-cols-1 lg:gap-1">
+      {/* Col 2: CPU / RAM / Disk (/ GPU) */}
+      <div
+        className={cn(
+          "grid gap-2 lg:grid-cols-1 lg:gap-1",
+          hasLiveGpu ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"
+        )}
+      >
         <MiniInlineBar label="CPU" percent={m.isOffline ? 0 : node.cpu} />
         <MiniInlineBar label="内存" percent={m.isOffline ? 0 : m.memPct} />
         <MiniInlineBar label="硬盘" percent={m.diskPct} />
+        {hasLiveGpu ? (
+          <MiniInlineBar
+            label="GPU"
+            percent={m.isOffline ? 0 : node.gpu!.average_usage}
+          />
+        ) : null}
       </div>
 
       {/* Col 3: Realtime Speed */}

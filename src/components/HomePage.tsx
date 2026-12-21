@@ -70,6 +70,8 @@ export function HomePage() {
           node.region,
           getRegionLabel(node.region),
           node.os,
+          node.gpu_name,
+          ...(node.gpu?.devices.map((d) => d.name) ?? []),
         ]
           .join(" ")
           .toLowerCase();
