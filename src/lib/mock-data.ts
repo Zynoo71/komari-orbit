@@ -30,7 +30,7 @@ export const MOCK_PUBLIC_INFO: PublicInfo = {
     assetCurrency: "CNY",
     showGlobe: true,
     globeAutoRotate: true,
-    globeDefaultHub: "上海",
+    globeDefaultHub: "Shanghai",
     pingWindowHours: 1,
     pingMetricMode: "latest",
     showStatsBar: true,

@@ -1,5 +1,5 @@
 import type { AdminClientInfo } from "@/types/komari";
-import { matchCity, type GeoHit } from "./matcher";
+import { isNear, matchCity, type GeoHit } from "./matcher";
 import { roundCoord, type NodeGeoOverride, type NodeGeoOverrides } from "./overrides";
 import type { LonLat } from "./places";
 
@@ -72,11 +72,7 @@ const isReliable = (record: IpGeoRecord) => RELIABILITY_CHECKS.every((check) => 
 
 // ── record → override ──────────────────────────────────────────
 
-/** Within ~1° (~110 km) */
-const isNear = ([lonA, latA]: LonLat, [lonB, latB]: LonLat) =>
-  Math.hypot((lonA - lonB) * Math.cos((latA * Math.PI) / 180), latA - latB) < 1;
-
-/** Prefer the gazetteer's (localized) name when it is the same place */
+/** Prefer the gazetteer's canonical name when it is the same place */
 const labelFor = (record: IpGeoRecord): string => {
   const coord: LonLat = [record.lon, record.lat];
   const samePlace = (hit: GeoHit | null): hit is GeoHit =>
