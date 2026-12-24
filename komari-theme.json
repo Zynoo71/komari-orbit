@@ -113,9 +113,9 @@
           "en": "Default Observer Hub"
         },
         "type": "string",
-        "default": "上海",
+        "default": "Shanghai",
         "help": {
-          "zh-CN": "当某个 Ping 任务名中未识别出目标城市时，飞线自动连向此锚点（如 上海、北京、广州、香港、东京、新加坡 等）。",
+          "zh-CN": "当某个 Ping 任务名中未识别出目标城市时，飞线自动连向此锚点（如 Shanghai、Beijing、Guangzhou、Hong Kong、Tokyo、Singapore 等，也兼容中文输入）。",
           "en": "Fallback arc destination when a ping task name does not specify a city."
         }
       },
@@ -141,7 +141,7 @@
         "type": "string",
         "default": "",
         "help": {
-          "zh-CN": "由 IP 自动定位写入，也可手动编辑：{\"version\":1,\"nodes\":{\"<节点UUID>\":{\"label\":\"洛杉矶\",\"coord\":[-118.2,34.1],\"source\":\"manual\",\"at\":\"\"}}}。优先级高于节点名/标签匹配。",
+          "zh-CN": "由 IP 自动定位写入，也可手动编辑：{\"version\":1,\"nodes\":{\"<节点UUID>\":{\"label\":\"Los Angeles\",\"coord\":[-118.2,34.1],\"source\":\"manual\",\"at\":\"\"}}}。优先级高于节点名/标签匹配。",
           "en": "Written by IP auto-locate, or edit by hand. Takes priority over name/tag matching."
         }
       },

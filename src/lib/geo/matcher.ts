@@ -141,6 +141,10 @@ export const countryHub = (cc: string): GeoHit | null => {
   return place ? { label: place.label, coord: place.coord, cc: place.cc, matched: cc } : null;
 };
 
+/** Within ~1° (~110 km) */
+export const isNear = ([lonA, latA]: LonLat, [lonB, latB]: LonLat): boolean =>
+  Math.hypot((lonA - lonB) * Math.cos((latA * Math.PI) / 180), latA - latB) < 1;
+
 /** Every country hub must point at a known city — exposed for tests */
 export const unresolvedCountryHubs = (): string[] =>
   COUNTRIES.filter((country) => !CITY_BY_LABEL.has(country.hub)).map((country) => country.cc);

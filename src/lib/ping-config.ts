@@ -32,11 +32,11 @@ const BUILTIN_CARRIER_HINTS: Array<{
   match: RegExp;
   defaultGeo: string;
 }> = [
-  { label: "电信", match: /电信|telecom|ctcc|\bct\b/i, defaultGeo: "上海" },
-  { label: "联通", match: /联通|unicom|cucc|\bcu\b/i, defaultGeo: "北京" },
-  { label: "移动", match: /移动|mobile|cmcc|\bcm\b/i, defaultGeo: "广州" },
-  { label: "CF", match: /cloudflare|1\.1\.1\.1|\bcf\b/i, defaultGeo: "圣何塞" },
-  { label: "Google", match: /google|8\.8\.8\.8/i, defaultGeo: "圣何塞" },
+  { label: "电信", match: /电信|telecom|ctcc|\bct\b/i, defaultGeo: "Shanghai" },
+  { label: "联通", match: /联通|unicom|cucc|\bcu\b/i, defaultGeo: "Beijing" },
+  { label: "移动", match: /移动|mobile|cmcc|\bcm\b/i, defaultGeo: "Guangzhou" },
+  { label: "CF", match: /cloudflare|1\.1\.1\.1|\bcf\b/i, defaultGeo: "San Jose" },
+  { label: "Google", match: /google|8\.8\.8\.8/i, defaultGeo: "San Jose" },
 ];
 
 export function createDefaultPingConfig(

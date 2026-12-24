@@ -18,7 +18,7 @@ const DEFAULT_SETTINGS: ResolvedThemeSettings = {
   assetCurrency: "CNY",
   showGlobe: true,
   globeAutoRotate: true,
-  globeDefaultHub: "上海",
+  globeDefaultHub: "Shanghai",
   ipGeoAutoLocate: false,
   nodeGeoJson: "",
   pingWindowHours: 1,

@@ -30,9 +30,9 @@ describe("locateClientsByIp", () => {
       fakeProvider
     );
     expect(Object.keys(located).sort()).toEqual(["a", "b"]);
-    // Fremont is ~25 km from San Jose → localized label; coords rounded to 0.1°
-    expect(located.a).toMatchObject({ label: "圣何塞", coord: [-122, 37.5], source: "ip" });
-    expect(located.b).toMatchObject({ label: "法尔肯施泰因", coord: [12.4, 50.5] });
+    // Fremont is ~25 km from San Jose → canonical gazetteer label; coords rounded to 0.1°
+    expect(located.a).toMatchObject({ label: "San Jose", coord: [-122, 37.5], source: "ip" });
+    expect(located.b).toMatchObject({ label: "Falkenstein", coord: [12.4, 50.5] });
   });
 });
 
@@ -43,6 +43,17 @@ describe("overrides", () => {
     );
     const geo = resolveNodeGeo({ uuid: "n1", name: "US-LAX-01", region: "🇺🇸" }, { overrides });
     expect([geo.label, geo.source]).toEqual(["Reno", "ip"]);
+  });
+
+  test("legacy Chinese IP override labels normalize to English while manual overrides stay intact", () => {
+    const overrides = parseNodeGeoJson(
+      serializeNodeGeo({
+        n1: { label: "南京", coord: [118.8, 32.1], source: "ip", at: "" },
+        n2: { label: "家里云", coord: [121.5, 31.2], source: "manual", at: "" },
+      })
+    );
+    expect(resolveNodeGeo({ uuid: "n1", name: "x", region: "🇨🇳" }, { overrides }).label).toBe("Nanjing");
+    expect(resolveNodeGeo({ uuid: "n2", name: "y", region: "🇨🇳" }, { overrides }).label).toBe("家里云");
   });
 
   test("malformed JSON and entries are dropped, not thrown", () => {

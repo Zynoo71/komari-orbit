@@ -1,6 +1,6 @@
 import { getRegionCode } from "../region";
-import { countryHub, matchCity, matchCountry, matchPlace, type GeoMatcher, type GeoPoint } from "./matcher";
-import type { NodeGeoOverrides } from "./overrides";
+import { countryHub, isNear, matchCity, matchCountry, matchPlace, type GeoMatcher, type GeoPoint } from "./matcher";
+import type { NodeGeoOverride, NodeGeoOverrides } from "./overrides";
 
 /**
  * Resolution flow: an ordered list of resolvers, first hit wins.
@@ -45,7 +45,7 @@ interface GeoResolver<S> {
   resolve: (subject: S, ctx: GeoContext) => ResolverHit | null;
 }
 
-const FALLBACK: GeoPoint = { label: "未知", coord: [114.17, 22.32] };
+const FALLBACK: GeoPoint = { label: "Unknown", coord: [114.17, 22.32] };
 
 function runResolvers<S>(resolvers: readonly GeoResolver<S>[], subject: S, ctx: GeoContext): ResolvedGeo {
   for (const { source, resolve } of resolvers) {
@@ -76,8 +76,15 @@ export interface NodeGeoSubject {
 /** Cities in a node's own text, preferring ones in the country of its region flag */
 const cityIn = textResolver<NodeGeoSubject>(matchCity, (node) => getRegionCode(node.region));
 
+/** Normalize previously persisted IP-located labels (e.g. legacy Chinese names) to the gazetteer's canonical English label */
+const normalizeIpOverride = (override: NodeGeoOverride): NodeGeoOverride => {
+  if (override.source !== "ip") return override;
+  const hit = matchCity(override.label);
+  return hit && isNear(hit.coord, override.coord) ? { ...override, label: hit.label } : override;
+};
+
 const NODE_RESOLVERS: readonly GeoResolver<NodeGeoSubject>[] = [
-  { source: "manual", resolve: (node, ctx) => ctx.overrides[node.uuid] ?? null },
+  { source: "manual", resolve: (node, ctx) => (ctx.overrides[node.uuid] ? normalizeIpOverride(ctx.overrides[node.uuid]) : null) },
   cityIn("name", (node) => node.name),
   cityIn("tags", (node) => node.tags),
   cityIn("group", (node) => node.group),
