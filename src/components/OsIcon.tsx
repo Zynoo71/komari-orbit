@@ -91,6 +91,20 @@ export function OsIcon({ os, className = "size-4" }: { os?: string; className?: 
     );
   }
 
+  if (lower.includes("istoreos") || lower.includes("istore")) {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={className} aria-label={os}>
+        <title>{os || "iStoreOS"}</title>
+        <circle cx="3.9" cy="11.6" r="1.9" fill="#0068ff" />
+        <g transform="rotate(45 13.8 12)" fill="#0068ff">
+          <path d="M10.6 9.2h6.6a1.6 1.6 0 0 0 0-3.2h-3.4a3.2 3.2 0 0 0-3.2 3.2Z" />
+          <path d="M7.4 10.4H17a3.2 3.2 0 0 1 3.2 3.2h-9.6a3.2 3.2 0 0 1-3.2-3.2Z" />
+          <path d="M17 14.8h-6.6a1.6 1.6 0 0 0 0 3.2h3.4a3.2 3.2 0 0 0 3.2-3.2Z" />
+        </g>
+      </svg>
+    );
+  }
+
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-label={os || "Linux"}>
       <title>{os || "Linux"}</title>
