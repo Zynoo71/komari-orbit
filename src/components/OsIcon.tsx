@@ -105,6 +105,18 @@ export function OsIcon({ os, className = "size-4" }: { os?: string; className?: 
     );
   }
 
+  if (lower.includes("openwrt") || lower.includes("immortalwrt") || lower.includes("lede")) {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={className} aria-label={os}>
+        <title>{os || "OpenWrt"}</title>
+        <path d="M6.5 10a6.5 6.5 0 1 0 11 0" stroke="#00b5e2" strokeWidth="1.9" strokeLinecap="round" />
+        <path d="M8.8 10.6a4.4 4.4 0 0 1 6.4 0" stroke="#00b5e2" strokeWidth="1.7" strokeLinecap="round" />
+        <path d="M6.2 7.6a8 8 0 0 1 11.6 0" stroke="#00b5e2" strokeWidth="1.7" strokeLinecap="round" />
+        <circle cx="12" cy="13.5" r="2" fill="#00b5e2" />
+      </svg>
+    );
+  }
+
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-label={os || "Linux"}>
       <title>{os || "Linux"}</title>
