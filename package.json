@@ -1,6 +1,6 @@
 {
   "name": "komari-orbit",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "A luminous glass & vector-globe theme for Komari Monitor with zero-flash status sync and per-node configurable ping arcs.",
